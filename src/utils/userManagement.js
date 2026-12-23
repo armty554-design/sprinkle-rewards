@@ -1,4 +1,5 @@
 // Office staff & Management registration & Admin approval management utility
+import { resolveStaffRole } from './authHelpers';
 import { OFFICE_STAFF_LIST, findOfficeStaffByEmpId, OFFICE_BRANCH_LIST } from '../data/officeStaffData';
 
 const STORAGE_USERS_KEY = 'sprinkle_registered_users';
@@ -12,7 +13,7 @@ const DEFAULT_OFFICE_USERS = OFFICE_STAFF_LIST.map(staff => ({
   position: staff.position,
   branch: staff.branch,
   zone: staff.zone,
-  role: 'office',
+  role: resolveStaffRole(staff.position),
   canUpload: true,
   status: 'approved',
   registeredAt: 'นำเข้าจากระบบ',
@@ -32,7 +33,14 @@ export function getRegisteredUsers() {
     const customEmpIds = new Set(validCustom.map(u => u.empId.toLowerCase()));
     const remainingDefaults = DEFAULT_OFFICE_USERS.filter(u => !customEmpIds.has(u.empId.toLowerCase()));
     
-    return [...validCustom, ...remainingDefaults];
+    // Executive access comes only from the official roster, never from a self-typed registration position.
+    // Resolved on read because older browsers have roster entries saved with the previous 'office' role.
+    const customWithRole = validCustom.map(u => ({
+      ...u,
+      role: resolveStaffRole(findOfficeStaffByEmpId(u.empId)?.position)
+    }));
+
+    return [...customWithRole, ...remainingDefaults];
   } catch (err) {
     console.error('Failed to get registered users:', err);
     return DEFAULT_OFFICE_USERS;

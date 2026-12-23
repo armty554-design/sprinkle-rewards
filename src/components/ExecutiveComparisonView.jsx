@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { getCachedParsedMonth } from '../utils/parser.js';
 import { formatThaiMonthLabel } from '../utils/monthStorage.js';
+import { hasPermission } from '../utils/authHelpers.js';
 
 const COMPLAINT_CODES = ['1.3', '2.2', '2.3', '2.5', '2.6', '4.4', '4.5'];
 
@@ -575,12 +576,14 @@ export default function ExecutiveComparisonView({
                     ปัจจุบันเดือนนี้มีข้อมูล 1 สาขา ({branchComparisonData[0].branchName})
                   </h4>
                   <p className="text-xs text-amber-700 mt-0.5">
-                    คุณสามารถนำเข้าข้อมูลสาขาอื่น (เช่น บางพลี, สุขุมวิท 50) เข้ามาในเดือนนี้ผ่านปุ่ม "จัดการข้อมูล" หรือ "เพิ่มเดือนใหม่" (เลือกโหมดรวมสาขา) เพื่อเปรียบเทียบสาขาเคียงข้างกันได้ทันที หรือคลิกดูแท็บ "แนวโน้มข้ามเดือน"
+                    {hasPermission(currentUser, 'manageData')
+                      ? 'คุณสามารถนำเข้าข้อมูลสาขาอื่น (เช่น บางพลี, สุขุมวิท 50) เข้ามาในเดือนนี้ผ่านปุ่ม "จัดการข้อมูล" หรือ "เพิ่มเดือนใหม่" (เลือกโหมดรวมสาขา) เพื่อเปรียบเทียบสาขาเคียงข้างกันได้ทันที หรือคลิกดูแท็บ "แนวโน้มข้ามเดือน"'
+                      : 'ดูการเปลี่ยนแปลงของสาขานี้ได้ที่แท็บ "แนวโน้มข้ามเดือน"'}
                   </p>
                 </div>
               </div>
 
-              {(currentUser?.role === 'admin' || currentUser?.role === 'supervisor' || currentUser?.role === 'office') && (
+              {hasPermission(currentUser, 'manageData') && (
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={onOpenDataManager}

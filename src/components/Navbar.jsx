@@ -12,7 +12,7 @@ import {
   Sparkles,
   Activity
 } from 'lucide-react';
-import { isManagementRole } from '../utils/authHelpers';
+import { isManagementRole, hasPermission } from '../utils/authHelpers';
 
 export default function Navbar({ 
   meta, 
@@ -29,6 +29,8 @@ export default function Navbar({
   branches = [] 
 }) {
   const canManage = isManagementRole(currentUser);
+  const canUpload = hasPermission(currentUser, 'uploadData');
+  const canSync = hasPermission(currentUser, 'syncData');
 
   // Format branch label compactly so 18 branches don't stretch the header
   const branchDisplayLabel = !canManage
@@ -85,27 +87,26 @@ export default function Navbar({
                 <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 pointer-events-none" />
               </div>
 
-              {/* Upload New Month Button & Sync button (management roles only) */}
-              {canManage && (
-                <>
-                  <button
-                    onClick={onOpenUploadNewMonth}
-                    title="นำเข้าไฟล์เดือนใหม่ (เฉพาะรหัสออฟฟิศ/แอดมิน)"
-                    className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>เพิ่มเดือน</span>
-                  </button>
-
-                  <button
-                    onClick={onRefreshFromSheet}
-                    disabled={isRefreshing}
-                    title="ซิงค์ข้อมูลล่าสุดจาก Google Sheet ทันที (ระบบตรวจอัปเดตเดือนใหม่อัตโนมัติเมื่อเปิดหน้าเว็บ)"
-                    className="p-1.5 sm:p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <RotateCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isRefreshing ? 'animate-spin text-sky-500' : ''}`} />
-                  </button>
-                </>
+              {/* Upload New Month Button & Sync button (only for roles with the matching permission) */}
+              {canUpload && (
+                <button
+                  onClick={onOpenUploadNewMonth}
+                  title="นำเข้าไฟล์เดือนใหม่ (เฉพาะรหัสออฟฟิศ/แอดมิน)"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>เพิ่มเดือน</span>
+                </button>
+              )}
+              {canSync && (
+                <button
+                  onClick={onRefreshFromSheet}
+                  disabled={isRefreshing}
+                  title="ซิงค์ข้อมูลล่าสุดจาก Google Sheet ทันที (ระบบตรวจอัปเดตเดือนใหม่อัตโนมัติเมื่อเปิดหน้าเว็บ)"
+                  className="p-1.5 sm:p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isRefreshing ? 'animate-spin text-sky-500' : ''}`} />
+                </button>
               )}
             </div>
 
@@ -185,10 +186,10 @@ export default function Navbar({
                     ? 'bg-slate-900 text-white font-bold shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
-                title="เปรียบเทียบผู้บริหาร (ข้ามสาขา / ข้ามเดือน)"
+                title="เปรียบเทียบข้ามสาขา / ข้ามเดือน"
               >
                 <TrendingUp className={`w-3.5 h-3.5 ${activeTab === 'executive' ? 'text-sky-400' : 'text-slate-400'}`} />
-                <span>เปรียบเทียบ<span className="hidden md:inline">ผู้บริหาร</span></span>
+                <span>เปรียบเทียบ<span className="hidden md:inline">สาขา / เดือน</span></span>
               </button>
 
               {/* Tab 5: รวมมาตรฐานยอดเยี่ยม 2569 */}

@@ -22,7 +22,7 @@ import {
   Link2,
   Check
 } from 'lucide-react';
-import { isManagementRole } from '../utils/authHelpers';
+import { isManagementRole, canAccessTab, hasPermission } from '../utils/authHelpers';
 
 const ExecutiveComparisonView = lazy(() => import('./ExecutiveComparisonView'));
 const BranchSubmissionAuditView = lazy(() => import('./BranchSubmissionAuditView'));
@@ -57,13 +57,17 @@ export default function MobileVehicleView({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const isSupervisor = isManagementRole(currentUser);
+  const canCompare = canAccessTab(currentUser, 'executive');
+  const canAudit = canAccessTab(currentUser, 'audit');
+  const canManageData = hasPermission(currentUser, 'manageData');
+  const canApproveUsers = hasPermission(currentUser, 'approveUsers');
+  const hasSettingsMenu = canAudit || canManageData || canApproveUsers;
+  const isMobileTabAllowed = (tab) =>
+    tab === 'executive' ? canCompare : tab === 'audit' ? canAudit : true;
   const rawMobileTab = controlledMobileTab ?? internalMobileTab;
-  const mobileTab =
-    !isSupervisor && (rawMobileTab === 'executive' || rawMobileTab === 'audit')
-      ? 'summary'
-      : rawMobileTab;
+  const mobileTab = isMobileTabAllowed(rawMobileTab) ? rawMobileTab : 'summary';
   const setMobileTab = (nextTab) => {
-    if (!isSupervisor && (nextTab === 'executive' || nextTab === 'audit')) return;
+    if (!isMobileTabAllowed(nextTab)) return;
     if (typeof onChangeTab === 'function') {
       onChangeTab(nextTab);
     } else {
@@ -235,7 +239,7 @@ export default function MobileVehicleView({
             </select>
           </div>
 
-          {isSupervisor && (
+          {hasSettingsMenu && (
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -258,18 +262,20 @@ export default function MobileVehicleView({
                     onClick={() => setIsSettingsOpen(false)}
                   />
                   <div className="absolute right-0 mt-1.5 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50 text-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSettingsOpen(false);
-                        setMobileTab('audit');
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-sky-50 flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-4 h-4 text-sky-600 shrink-0" />
-                      <span>ตรวจบันทึกข้อมูล</span>
-                    </button>
-                    {onOpenDataManager && (
+                    {canAudit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsSettingsOpen(false);
+                          setMobileTab('audit');
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-sky-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <ClipboardCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                        <span>ตรวจบันทึกข้อมูล</span>
+                      </button>
+                    )}
+                    {canManageData && (
                       <button
                         type="button"
                         onClick={() => {
@@ -282,24 +288,26 @@ export default function MobileVehicleView({
                         <span>จัดการข้อมูลและสาขา</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSettingsOpen(false);
-                        onOpenApprovalModal();
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>อนุมัติพนักงานออฟฟิศ</span>
-                      </span>
-                      {pendingUsersCount > 0 && (
-                        <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 rounded-full">
-                          {pendingUsersCount}
+                    {canApproveUsers && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsSettingsOpen(false);
+                          onOpenApprovalModal();
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>อนุมัติพนักงานออฟฟิศ</span>
                         </span>
-                      )}
-                    </button>
+                        {pendingUsersCount > 0 && (
+                          <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 rounded-full">
+                            {pendingUsersCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </>
               )}
@@ -573,7 +581,7 @@ export default function MobileVehicleView({
         )}
 
         {/* TAB 4: EXECUTIVE COMPARISON VIEW (FOR SUPERVISORS / MANAGERS) */}
-        {mobileTab === 'executive' && isSupervisor && currentMonthData && (
+        {mobileTab === 'executive' && canCompare && currentMonthData && (
           <div className="space-y-4">
             <Suspense fallback={<div className="py-12 text-center text-xs text-slate-400 font-medium">กำลังโหลดข้อมูลผู้บริหาร...</div>}>
               <ExecutiveComparisonView
@@ -598,7 +606,7 @@ export default function MobileVehicleView({
         )}
 
         {/* TAB 5: BRANCH SUBMISSION AUDIT VIEW (Opened via Settings) */}
-        {mobileTab === 'audit' && isSupervisor && currentMonthData && (
+        {mobileTab === 'audit' && canAudit && currentMonthData && (
           <div className="space-y-4">
             <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs">
               <span className="font-semibold text-slate-600">ตั้งค่า &gt; <strong className="text-slate-900">ตรวจบันทึกข้อมูล</strong></span>
@@ -665,8 +673,8 @@ export default function MobileVehicleView({
           <span className="text-[10px]">เกณฑ์ทุกข้อ</span>
         </button>
 
-        {/* Tab 4: ผู้บริหาร (เฉพาะหัวหน้างาน / แอดมิน / ออฟฟิศ) */}
-        {isSupervisor && (
+        {/* Tab 4: เปรียบเทียบสาขา / เดือน (ออฟฟิศ / ผู้บริหาร / แอดมิน) */}
+        {canCompare && (
           <button
             onClick={() => setMobileTab('executive')}
             className={`flex flex-col items-center py-1 px-2.5 rounded-xl transition-colors ${
@@ -674,7 +682,7 @@ export default function MobileVehicleView({
             }`}
           >
             <TrendingUp className="w-5 h-5 mb-0.5 text-sky-500" />
-            <span className="text-[10px]">ผู้บริหาร</span>
+            <span className="text-[10px]">เปรียบเทียบ</span>
           </button>
         )}
 

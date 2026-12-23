@@ -26,6 +26,9 @@ import {
   isValidSessionUser,
   filterVehiclesForUser,
   canAccessTab,
+  hasPermission,
+  getHomeTab,
+  getAccessLabel,
 } from './utils/authHelpers';
 import {
   parseUrlState,
@@ -66,6 +69,12 @@ const AdminDataManagerModal = lazy(() => import('./components/AdminDataManagerMo
 
 const STORAGE_AUTH_USER = 'sprinkle_auth_user';
 
+/** Office staff start on their own branch; everyone else, and head-office staff with no delivery branch, see all. */
+function getHomeBranch(user, vehicles) {
+  if (user?.role !== 'office' && user?.role !== 'supervisor') return 'all';
+  return vehicles.some((v) => v.general.branch === user.branch) ? user.branch : 'all';
+}
+
 export default function App() {
   const isMobile = useIsMobile(768);
 
@@ -87,6 +96,11 @@ export default function App() {
 
   const isSelfOnly = isSelfOnlyRole(currentUser);
   const canManage = isManagementRole(currentUser);
+  const canUpload = hasPermission(currentUser, 'uploadData');
+  const canManageData = hasPermission(currentUser, 'manageData');
+  const canApproveUsers = hasPermission(currentUser, 'approveUsers');
+  const canAudit = canAccessTab(currentUser, 'audit');
+  const hasSettingsMenu = canAudit || canManageData || canApproveUsers;
 
   // Initial Deep-Link URL parsing (preserved across LoginScreen until authenticated)
   const initialUrl = useMemo(() => {
@@ -115,8 +129,13 @@ export default function App() {
   const [allMonthsList, setAllMonthsList] = useState(() => getAllMonths());
   const [lastSyncTime, setLastSyncTime] = useState(() => getLastAutoSyncTime());
 
-  // Active view tab & deep-linked sub-states
-  const [activeTab, setActiveTab] = useState(() => initialUrl.tab || 'single'); // 'single', 'vehicles', 'analytics', ...
+  // Active view tab & deep-linked sub-states (before login the link's tab is kept until the role is known)
+  const [initialTab] = useState(() =>
+    initialUrl.tab && (!currentUser || canAccessTab(currentUser, initialUrl.tab))
+      ? initialUrl.tab
+      : getHomeTab(currentUser, isMobile)
+  );
+  const [activeTab, setActiveTab] = useState(initialTab); // 'single', 'vehicles', 'analytics', ...
   const [viewMode, setViewMode] = useState('grid'); // 'grid', 'table'
   const [execSubTab, setExecSubTab] = useState(() =>
     ['branches', 'trend', 'head2head'].includes(initialUrl.subtab) ? initialUrl.subtab : 'branches'
@@ -125,9 +144,8 @@ export default function App() {
     initialUrl.subtab === 'monthly' ? 'monthly' : 'overview'
   );
   const [mobileTab, setMobileTab] = useState(() => {
-    if (initialUrl.tab === 'executive') return 'executive';
-    if (initialUrl.tab === 'audit') return 'audit';
-    return initialUrl.mtab || 'summary';
+    if (initialUrl.mtab && initialUrl.tab !== 'executive' && initialUrl.tab !== 'audit') return initialUrl.mtab;
+    return initialTab === 'executive' || initialTab === 'audit' ? initialTab : 'summary';
   });
 
   // Current Month Data (guaranteed to always return valid object with csv)
@@ -152,6 +170,11 @@ export default function App() {
   const visibleVehicles = useMemo(() => {
     return filterVehiclesForUser(data.vehicles, currentUser);
   }, [data.vehicles, currentUser]);
+
+  // Branch filter shared by the car, overview, analytics, KPI and comparison pages
+  const [selectedBranch, setSelectedBranch] = useState(
+    () => initialUrl.branch || (initialUrl.tab ? 'all' : getHomeBranch(currentUser, data.vehicles))
+  );
 
   // Selected vehicle for Single Vehicle View (carCode kept stable across month switches & URL deep links)
   const [selectedCarCode, setSelectedCarCode] = useState(() => initialUrl.car || null);
@@ -179,8 +202,8 @@ export default function App() {
       const byId = visibleVehicles.find((v) => v.id === singleViewCarId);
       if (byId) return byId;
     }
-    return visibleVehicles[0] || null;
-  }, [visibleVehicles, selectedCarCode, singleViewCarId]);
+    return visibleVehicles.find((v) => v.general.branch === selectedBranch) || visibleVehicles[0] || null;
+  }, [visibleVehicles, selectedCarCode, singleViewCarId, selectedBranch]);
 
   // Keep selected vehicle ID & carCode strictly aligned with user's scoped visibleVehicles
   useEffect(() => {
@@ -200,9 +223,8 @@ export default function App() {
 
   const safeActiveTab = canAccessTab(currentUser, activeTab) ? activeTab : 'single';
 
-  // Filters for All Vehicles Overview / Shared Branch filter
+  // Filters for All Vehicles Overview
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedBranch, setSelectedBranch] = useState(() => initialUrl.branch || 'all');
   const [selectedZone, setSelectedZone] = useState('all');
   const [selectedType, setSelectedType] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
@@ -378,23 +400,21 @@ export default function App() {
         setSelectedMonthState(parsed.month);
         setSelectedMonthKey(parsed.month);
       }
-      if (parsed.tab && canAccessTab(user, parsed.tab)) {
-        setActiveTab(parsed.tab);
-      } else {
-        setActiveTab('single');
-      }
+      // A link to a page this role cannot open is treated like a plain login: start on the role's home page
+      const linkedTab = parsed.tab && canAccessTab(user, parsed.tab) ? parsed.tab : null;
+      const startTab = linkedTab || getHomeTab(user, isMobile);
+      setActiveTab(startTab);
       if (isManagementRole(user)) {
         if (parsed.car) setSelectedCarCode(parsed.car);
-        if (parsed.branch) setSelectedBranch(parsed.branch);
+        setSelectedBranch(parsed.branch || (linkedTab ? 'all' : getHomeBranch(user, data.vehicles)));
         if (['branches', 'trend', 'head2head'].includes(parsed.subtab)) {
           setExecSubTab(parsed.subtab);
         }
         if (parsed.tab === 'kpi_board') {
           setKpiSubTab(parsed.subtab === 'monthly' ? 'monthly' : 'overview');
         }
-        if (parsed.tab === 'executive') setMobileTab('executive');
-        else if (parsed.tab === 'audit') setMobileTab('audit');
-        else if (parsed.mtab) setMobileTab(parsed.mtab);
+        if (linkedTab !== 'executive' && linkedTab !== 'audit' && parsed.mtab) setMobileTab(parsed.mtab);
+        else if (startTab === 'executive' || startTab === 'audit') setMobileTab(startTab);
       } else {
         setSelectedBranch('all');
         setExecSubTab('branches');
@@ -488,7 +508,7 @@ export default function App() {
 
   const handleChangeMobileTab = useCallback(
     (nextMtab) => {
-      if (!isManagementRole(currentUser) && (nextMtab === 'executive' || nextMtab === 'audit')) {
+      if ((nextMtab === 'executive' || nextMtab === 'audit') && !canAccessTab(currentUser, nextMtab)) {
         return;
       }
       historyPushPendingRef.current = true;
@@ -754,10 +774,10 @@ export default function App() {
           selectedMonthKey={selectedMonthKey}
           onSelectMonth={handleSelectMonth}
           onPrint={(v) => setPrintVehicle(v)}
-          onOpenApprovalModal={() => canManage && setIsApprovalModalOpen(true)}
-          pendingUsersCount={canManage ? pendingUsersCount : 0}
-          onOpenDataManager={() => canManage && setIsDataManagerOpen(true)}
-          onOpenUploadModal={() => canManage && setIsUploadNewMonthOpen(true)}
+          onOpenApprovalModal={() => canApproveUsers && setIsApprovalModalOpen(true)}
+          pendingUsersCount={canApproveUsers ? pendingUsersCount : 0}
+          onOpenDataManager={() => canManageData && setIsDataManagerOpen(true)}
+          onOpenUploadModal={() => canUpload && setIsUploadNewMonthOpen(true)}
           activeTab={mobileTab}
           onChangeTab={handleChangeMobileTab}
           onCopyLink={handleCopyPageLink}
@@ -776,7 +796,7 @@ export default function App() {
             />
           )}
 
-          {canManage && isUploadNewMonthOpen && (
+          {canUpload && isUploadNewMonthOpen && (
             <UploadNewMonthModal
               onClose={() => setIsUploadNewMonthOpen(false)}
               onMonthAdded={handleMonthAdded}
@@ -784,7 +804,7 @@ export default function App() {
             />
           )}
 
-          {canManage && isApprovalModalOpen && (
+          {canApproveUsers && isApprovalModalOpen && (
             <UserApprovalModal
               isOpen={isApprovalModalOpen}
               onClose={() => setIsApprovalModalOpen(false)}
@@ -793,7 +813,7 @@ export default function App() {
             />
           )}
 
-          {canManage && isDataManagerOpen && (
+          {canManageData && isDataManagerOpen && (
             <AdminDataManagerModal
               isOpen={isDataManagerOpen}
               onClose={() => setIsDataManagerOpen(false)}
@@ -835,7 +855,7 @@ export default function App() {
           setActiveTab={navigateTab}
           onRefreshFromSheet={handleRefreshCurrentMonth}
           isRefreshing={isRefreshing}
-          onOpenUploadNewMonth={() => canManage && setIsUploadNewMonthOpen(true)}
+          onOpenUploadNewMonth={() => canUpload && setIsUploadNewMonthOpen(true)}
           currentUser={currentUser}
           selectedBranch={selectedBranch}
           branches={branches}
@@ -852,6 +872,9 @@ export default function App() {
                   ? `รหัสพนักงาน ${currentUser.empId} • ${currentUser.roleLabel || (currentUser.role === 'contractor' ? 'ผู้ประกอบการ (ผปก.)' : 'พนักงานขับรถ')}`
                   : currentUser.title || 'หัวหน้างาน'}
                 )
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 font-bold">
+                {getAccessLabel(currentUser)}
               </span>
             </span>
             <div className="flex items-center gap-2.5">
@@ -877,7 +900,7 @@ export default function App() {
                   </>
                 )}
               </button>
-              {canManage && (
+              {hasSettingsMenu && (
                 <div className="relative">
                   <button
                     type="button"
@@ -886,7 +909,7 @@ export default function App() {
                   >
                     <Settings className="w-3.5 h-3.5 text-sky-400" />
                     <span>ตั้งค่า</span>
-                    {pendingUsersCount > 0 && (
+                    {canApproveUsers && pendingUsersCount > 0 && (
                       <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 py-0.2 rounded-full">
                         {pendingUsersCount}
                       </span>
@@ -904,53 +927,59 @@ export default function App() {
                         <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           การตรวจสอบและจัดการระบบ
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsSettingsMenuOpen(false);
-                            navigateTab('audit');
-                          }}
-                          className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-sky-50 flex items-center justify-between cursor-pointer ${
-                            safeActiveTab === 'audit' ? 'bg-sky-50 text-sky-700 font-bold' : ''
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <ClipboardCheck className="w-4 h-4 text-sky-600 shrink-0" />
-                            <span>ตรวจบันทึกข้อมูล</span>
-                          </span>
-                          {safeActiveTab === 'audit' && (
-                            <span className="text-[10px] text-sky-600 font-bold">กำลังเปิด</span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsSettingsMenuOpen(false);
-                            setIsDataManagerOpen(true);
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <Database className="w-4 h-4 text-slate-600 shrink-0" />
-                          <span>จัดการข้อมูลและสาขา</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsSettingsMenuOpen(false);
-                            setIsApprovalModalOpen(true);
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center justify-between cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span>จัดการอนุมัติพนักงาน</span>
-                          </span>
-                          {pendingUsersCount > 0 && (
-                            <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 rounded-full">
-                              {pendingUsersCount}
+                        {canAudit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSettingsMenuOpen(false);
+                              navigateTab('audit');
+                            }}
+                            className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-sky-50 flex items-center justify-between cursor-pointer ${
+                              safeActiveTab === 'audit' ? 'bg-sky-50 text-sky-700 font-bold' : ''
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <ClipboardCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                              <span>ตรวจบันทึกข้อมูล</span>
                             </span>
-                          )}
-                        </button>
+                            {safeActiveTab === 'audit' && (
+                              <span className="text-[10px] text-sky-600 font-bold">กำลังเปิด</span>
+                            )}
+                          </button>
+                        )}
+                        {canManageData && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSettingsMenuOpen(false);
+                              setIsDataManagerOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Database className="w-4 h-4 text-slate-600 shrink-0" />
+                            <span>จัดการข้อมูลและสาขา</span>
+                          </button>
+                        )}
+                        {canApproveUsers && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSettingsMenuOpen(false);
+                              setIsApprovalModalOpen(true);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>จัดการอนุมัติพนักงาน</span>
+                            </span>
+                            {pendingUsersCount > 0 && (
+                              <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 rounded-full">
+                                {pendingUsersCount}
+                              </span>
+                            )}
+                          </button>
+                        )}
                       </div>
                     </>
                   )}
@@ -1012,6 +1041,8 @@ export default function App() {
             currentMonthLabel={currentMonthObj.label}
             isSelfOnly={isSelfOnly}
             currentUserEmpId={currentUser?.empId}
+            branchFilter={selectedBranch}
+            onBranchFilterChange={handleSelectBranchState}
           />
         )}
 
@@ -1110,8 +1141,8 @@ export default function App() {
               selectedMonthKey={selectedMonthKey}
               onSelectMonth={handleSelectMonth}
               currentUser={currentUser}
-              onOpenUploadModal={() => setIsUploadNewMonthOpen(true)}
-              onOpenDataManager={() => setIsDataManagerOpen(true)}
+              onOpenUploadModal={() => canUpload && setIsUploadNewMonthOpen(true)}
+              onOpenDataManager={() => canManageData && setIsDataManagerOpen(true)}
               subTab={execSubTab}
               onSelectSubTab={handleSelectExecSubTab}
               trendBranchFilter={selectedBranch}
@@ -1121,7 +1152,7 @@ export default function App() {
           )}
 
           {/* TAB 5: BRANCH SUBMISSION AUDIT VIEW (MOVED UNDER SETTINGS ⚙️ — MANAGEMENT ONLY) */}
-          {canManage && safeActiveTab === 'audit' && (
+          {canAudit && safeActiveTab === 'audit' && (
             <div className="space-y-4">
               <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex items-center justify-between text-xs shadow-2xs">
                 <div className="flex items-center gap-2 text-slate-600 font-semibold">
@@ -1190,7 +1221,7 @@ export default function App() {
           />
         )}
 
-        {canManage && isUploadNewMonthOpen && (
+        {canUpload && isUploadNewMonthOpen && (
           <UploadNewMonthModal
             onClose={() => setIsUploadNewMonthOpen(false)}
             onMonthAdded={handleMonthAdded}
@@ -1198,7 +1229,7 @@ export default function App() {
           />
         )}
 
-        {canManage && isApprovalModalOpen && (
+        {canApproveUsers && isApprovalModalOpen && (
           <UserApprovalModal
             isOpen={isApprovalModalOpen}
             onClose={() => setIsApprovalModalOpen(false)}
@@ -1207,7 +1238,7 @@ export default function App() {
           />
         )}
 
-        {canManage && isDataManagerOpen && (
+        {canManageData && isDataManagerOpen && (
           <AdminDataManagerModal
             isOpen={isDataManagerOpen}
             onClose={() => setIsDataManagerOpen(false)}
