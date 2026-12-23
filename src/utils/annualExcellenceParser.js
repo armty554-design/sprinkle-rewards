@@ -31,6 +31,14 @@ export const THAI_MONTH_FULL_NAMES = [
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
 ];
 
+// The source sheet's header still says 2568, but its monthly scores are the 2569 ones shown elsewhere in the app
+const MISLABELED_HEADER_YEARS = { 2568: '2569' };
+
+function parseSheetYear(headerRow = []) {
+  const headerYear = headerRow.join(' ').match(/25\d{2}/)?.[0] || '';
+  return MISLABELED_HEADER_YEARS[headerYear] || headerYear;
+}
+
 function parseNum(val) {
   if (val === null || val === undefined || val === '' || val === 'none' || val === 'None') return 0;
   const s = String(val).replace(/,/g, '').trim();
@@ -41,6 +49,8 @@ function parseNum(val) {
 export function parseAnnualExcellenceData(csvText) {
   if (!csvText) {
     return {
+      year: '',
+      recordedMonths: 0,
       drivers: [],
       stats: {
         totalDrivers: 0,
@@ -59,6 +69,8 @@ export function parseAnnualExcellenceData(csvText) {
 
   if (rows.length < 3) {
     return {
+      year: '',
+      recordedMonths: 0,
       drivers: [],
       stats: { totalDrivers: 0, totalAnnualReward: 0, avgScorePercent: 0, avgDeliveryVolume: 0, perfectEligibilityCount: 0 },
       branches: [],
@@ -166,10 +178,13 @@ export function parseAnnualExcellenceData(csvText) {
     ? drivers.reduce((sum, d) => sum + d.summary.avgVolume, 0) / totalDrivers
     : 0;
   
-  // Candidates with full eligibility (e.g. eligible in all 9 recorded months)
-  const perfectEligibilityCount = drivers.filter(d => d.summary.eligibleMonthsCount >= 9).length;
+  // Months of the year that have data for anyone, and drivers who were eligible in every one of them
+  const recordedMonths = THAI_MONTH_FULL_NAMES.filter((_, i) => drivers.some(d => d.months[i].isRecorded)).length;
+  const perfectEligibilityCount = drivers.filter(d => d.summary.eligibleMonthsCount >= recordedMonths).length;
 
   return {
+    year: parseSheetYear(rows[0]),
+    recordedMonths,
     drivers,
     stats: {
       totalDrivers,

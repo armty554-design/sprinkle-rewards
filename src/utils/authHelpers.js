@@ -3,6 +3,9 @@
 export const AUTH_SESSION_VERSION = 3;
 
 const DASHBOARD_TABS = [
+  'overview',
+  'compare',
+  'person',
   'single',
   'vehicles',
   'analytics',
@@ -17,7 +20,7 @@ const OFFICE_ACCESS = {
   label: 'ออฟฟิศ',
   tabs: [...DASHBOARD_TABS, 'audit'],
   permissions: ['syncData', 'uploadData'],
-  homeTab: 'analytics',
+  homeTab: 'overview',
 };
 
 // Single source of truth for what each role can open and do. Buttons are hidden (not disabled) when a
@@ -29,13 +32,13 @@ const ROLE_ACCESS = {
     label: 'แอดมิน',
     tabs: [...DASHBOARD_TABS, 'audit'],
     permissions: ['syncData', 'uploadData', 'manageData', 'approveUsers'],
-    homeTab: 'executive',
+    homeTab: 'overview',
   },
   executive: {
     label: 'ผู้บริหาร',
     tabs: DASHBOARD_TABS,
     permissions: ['syncData'],
-    homeTab: 'executive',
+    homeTab: 'overview',
   },
   office: OFFICE_ACCESS,
   supervisor: OFFICE_ACCESS,
@@ -89,10 +92,9 @@ export function getAccessLabel(user) {
   return getRoleAccess(user).label;
 }
 
-/** First page after login. The mobile layout has no branch analytics page, so office starts on the car view there. */
-export function getHomeTab(user, isMobile = false) {
-  const { homeTab } = getRoleAccess(user);
-  return isMobile && homeTab === 'analytics' ? 'single' : homeTab;
+/** First page after login. */
+export function getHomeTab(user) {
+  return getRoleAccess(user).homeTab;
 }
 
 export function canAccessTab(user, tabKey) {

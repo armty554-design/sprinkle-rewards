@@ -3,6 +3,9 @@ import { isManagementRole, isSelfOnlyRole, canAccessTab } from './authHelpers.js
 import { normalizeMonthKey } from './monthStorage.js';
 
 export const VALID_TABS = [
+  'overview',
+  'compare',
+  'person',
   'single',
   'vehicles',
   'analytics',
@@ -27,7 +30,18 @@ export const VALID_EXEC_SUBTABS = ['branches', 'trend', 'head2head'];
 export const VALID_KPI_SUBTABS = ['overview', 'monthly'];
 export const VALID_SUBTABS = [...VALID_EXEC_SUBTABS, ...VALID_KPI_SUBTABS];
 
+const BRANCH_TABS = ['overview', 'compare', 'person', 'excellence_annual', 'analytics', 'kpi_board', 'vehicles', 'executive'];
+const CAR_TABS = ['single', 'person'];
+
+function parseMonthParam(raw) {
+  const month = raw ? normalizeMonthKey(raw) : '';
+  return /^25[0-9]{2}-[0-9]{2}$/.test(month) ? month : null;
+}
+
 const PATH_TAB_ALIASES = {
+  overview: 'overview',
+  compare: 'compare',
+  person: 'person',
   single: 'single',
   vehicles: 'vehicles',
   analytics: 'analytics',
@@ -89,9 +103,11 @@ export function parseUrlState(
   const candidateTab = rawTab || aliasTab || null;
   const tab = candidateTab && VALID_TABS.includes(candidateTab) ? candidateTab : null;
 
-  const rawMonth = String(params.get('month') || '').trim();
-  const normMonth = rawMonth ? normalizeMonthKey(rawMonth) : '';
-  const month = /^25[0-9]{2}-[0-9]{2}$/.test(normMonth) ? normMonth : null;
+  const month = parseMonthParam(String(params.get('month') || '').trim());
+
+  // Compare page: the month compared against, and whether one person or a branch is compared
+  const from = parseMonthParam(String(params.get('from') || '').trim());
+  const by = params.get('by') === 'person' ? 'person' : null;
 
   const rawCar = String(params.get('car') || '').trim();
   const car = rawCar || null;
@@ -107,7 +123,7 @@ export function parseUrlState(
   const mtab = VALID_MOBILE_TABS.includes(rawMtab) ? rawMtab : null;
 
   const hasParams = Boolean(
-    tab || month || car || branch || subtab || mtab
+    tab || month || car || branch || subtab || mtab || from || by
   );
 
   return {
@@ -117,6 +133,8 @@ export function parseUrlState(
     branch,
     subtab,
     mtab,
+    from,
+    by,
     hasParams,
   };
 }
@@ -177,7 +195,7 @@ export function sanitizeUrlStateForUser(
     };
   }
 
-  // Management roles (admin / supervisor / office)
+  // Management roles (admin / executive / supervisor / office)
   const safeTab =
     safeInput.tab && canAccessTab(user, safeInput.tab) ? safeInput.tab : 'single';
 
@@ -212,6 +230,12 @@ export function sanitizeUrlStateForUser(
     branch: safeInput.branch || null,
     subtab: safeInput.subtab || 'branches',
     mtab: safeMtab,
+    from:
+      safeInput.from &&
+      (availableMonthKeys.length === 0 || availableMonthKeys.includes(safeInput.from))
+        ? safeInput.from
+        : null,
+    by: safeInput.by === 'person' ? 'person' : null,
   };
 }
 
@@ -235,20 +259,23 @@ export function buildCanonicalUrl(
     params.set('month', state.month);
   }
 
-  if (effectiveTab === 'single' && state.car) {
+  const isPersonCompare = effectiveTab === 'compare' && state.by === 'person';
+  if ((CAR_TABS.includes(effectiveTab) || isPersonCompare) && state.car) {
     params.set('car', state.car);
   }
 
   if (canManage) {
     if (
-      (effectiveTab === 'analytics' ||
-        effectiveTab === 'kpi_board' ||
-        effectiveTab === 'vehicles' ||
-        effectiveTab === 'executive') &&
+      BRANCH_TABS.includes(effectiveTab) &&
       state.branch &&
       String(state.branch).toLowerCase() !== 'all'
     ) {
       params.set('branch', state.branch);
+    }
+
+    if (effectiveTab === 'compare') {
+      if (state.from) params.set('from', state.from);
+      if (isPersonCompare) params.set('by', 'person');
     }
 
     if (

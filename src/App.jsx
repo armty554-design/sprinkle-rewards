@@ -1,10 +1,12 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import Navbar from './components/Navbar';
+import Navbar, { MAIN_TABS, MobileShell } from './components/Navbar';
 import DashboardStats from './components/DashboardStats';
 import SingleVehicleView from './components/SingleVehicleView';
 import MobileVehicleView from './components/MobileVehicleView';
 import LoginScreen from './components/LoginScreen';
+import { MonthField } from './components/dashboard/ui';
 import { useIsMobile } from './hooks/useIsMobile';
+import { findSamePerson, getPreviousMonth } from './utils/dashboardData';
 import { parseCSVData, getCachedParsedMonth } from './utils/parser';
 import { 
   getAllMonths, 
@@ -28,7 +30,6 @@ import {
   canAccessTab,
   hasPermission,
   getHomeTab,
-  getAccessLabel,
 } from './utils/authHelpers';
 import {
   parseUrlState,
@@ -36,22 +37,12 @@ import {
   buildCanonicalUrl,
   normalizeBasePath,
 } from './utils/urlState';
-import {
-  AlertCircle,
-  CheckCircle2,
-  LogOut,
-  User,
-  ShieldCheck,
-  Database,
-  Settings,
-  ClipboardCheck,
-  ChevronDown,
-  ArrowLeft,
-  Link2,
-  Check
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2, Settings, ArrowLeft } from 'lucide-react';
 
 // Lazy-loaded management views & modals (keeps LoginScreen and driver mobile view fast and lightweight)
+const OverviewView = lazy(() => import('./components/dashboard/OverviewView'));
+const CompareView = lazy(() => import('./components/dashboard/CompareView'));
+const PersonView = lazy(() => import('./components/dashboard/PersonView'));
 const FilterBar = lazy(() => import('./components/FilterBar'));
 const VehicleCard = lazy(() => import('./components/VehicleCard'));
 const VehicleTable = lazy(() => import('./components/VehicleTable'));
@@ -68,6 +59,8 @@ const UserApprovalModal = lazy(() => import('./components/UserApprovalModal'));
 const AdminDataManagerModal = lazy(() => import('./components/AdminDataManagerModal'));
 
 const STORAGE_AUTH_USER = 'sprinkle_auth_user';
+const MAIN_TAB_KEYS = MAIN_TABS.map((tab) => tab.key);
+const PAGE_LOADING = <div className="py-16 text-center text-sm text-mut">กำลังโหลดข้อมูลหน้านี้...</div>;
 
 /** Office staff start on their own branch; everyone else, and head-office staff with no delivery branch, see all. */
 function getHomeBranch(user, vehicles) {
@@ -100,12 +93,12 @@ export default function App() {
   const canManageData = hasPermission(currentUser, 'manageData');
   const canApproveUsers = hasPermission(currentUser, 'approveUsers');
   const canAudit = canAccessTab(currentUser, 'audit');
-  const hasSettingsMenu = canAudit || canManageData || canApproveUsers;
+  const canSync = hasPermission(currentUser, 'syncData');
 
   // Initial Deep-Link URL parsing (preserved across LoginScreen until authenticated)
   const initialUrl = useMemo(() => {
     if (typeof window === 'undefined') {
-      return { tab: null, month: null, car: null, branch: null, subtab: null, mtab: null, hasParams: false };
+      return { tab: null, month: null, car: null, branch: null, subtab: null, mtab: null, from: null, by: null, hasParams: false };
     }
     return parseUrlState(window.location.search, window.location.pathname);
   }, []);
@@ -133,9 +126,9 @@ export default function App() {
   const [initialTab] = useState(() =>
     initialUrl.tab && (!currentUser || canAccessTab(currentUser, initialUrl.tab))
       ? initialUrl.tab
-      : getHomeTab(currentUser, isMobile)
+      : getHomeTab(currentUser)
   );
-  const [activeTab, setActiveTab] = useState(initialTab); // 'single', 'vehicles', 'analytics', ...
+  const [activeTab, setActiveTab] = useState(initialTab); // 'overview', 'compare', 'person', ...
   const [viewMode, setViewMode] = useState('grid'); // 'grid', 'table'
   const [execSubTab, setExecSubTab] = useState(() =>
     ['branches', 'trend', 'head2head'].includes(initialUrl.subtab) ? initialUrl.subtab : 'branches'
@@ -143,6 +136,9 @@ export default function App() {
   const [kpiSubTab, setKpiSubTab] = useState(() =>
     initialUrl.subtab === 'monthly' ? 'monthly' : 'overview'
   );
+  const [compareFrom, setCompareFrom] = useState(initialUrl.from); // null = the month before the selected one
+  const [compareMode, setCompareMode] = useState(initialUrl.by || 'branch'); // 'branch', 'person'
+  const [isSelfDetailOpen, setIsSelfDetailOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState(() => {
     if (initialUrl.mtab && initialUrl.tab !== 'executive' && initialUrl.tab !== 'audit') return initialUrl.mtab;
     return initialTab === 'executive' || initialTab === 'audit' ? initialTab : 'summary';
@@ -237,7 +233,6 @@ export default function App() {
   const [isUploadNewMonthOpen, setIsUploadNewMonthOpen] = useState(false);
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
-  const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
   const [pendingUsersCount, setPendingUsersCount] = useState(() => getPendingUsersCount());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [notification, setNotification] = useState(null);
@@ -339,6 +334,8 @@ export default function App() {
       if (sanitized.tab === 'kpi_board') {
         setKpiSubTab(sanitized.subtab === 'monthly' ? 'monthly' : 'overview');
       }
+      setCompareFrom(sanitized.from || null);
+      setCompareMode(sanitized.by || 'branch');
       setMobileTab(sanitized.mtab || 'summary');
     };
     window.addEventListener('popstate', handlePopState);
@@ -356,6 +353,8 @@ export default function App() {
       branch: selectedBranch !== 'all' ? selectedBranch : null,
       subtab: safeActiveTab === 'kpi_board' ? kpiSubTab : execSubTab,
       mtab: mobileTab,
+      from: compareFrom,
+      by: compareMode,
     };
     const sanitized = sanitizeUrlStateForUser(currentRawState, currentUser, {
       visibleVehicles,
@@ -386,6 +385,8 @@ export default function App() {
     execSubTab,
     kpiSubTab,
     mobileTab,
+    compareFrom,
+    compareMode,
     allMonthsList,
     visibleVehicles,
   ]);
@@ -402,10 +403,12 @@ export default function App() {
       }
       // A link to a page this role cannot open is treated like a plain login: start on the role's home page
       const linkedTab = parsed.tab && canAccessTab(user, parsed.tab) ? parsed.tab : null;
-      const startTab = linkedTab || getHomeTab(user, isMobile);
+      const startTab = linkedTab || getHomeTab(user);
       setActiveTab(startTab);
       if (isManagementRole(user)) {
         if (parsed.car) setSelectedCarCode(parsed.car);
+        if (parsed.from && monthKeys.includes(parsed.from)) setCompareFrom(parsed.from);
+        if (parsed.by) setCompareMode(parsed.by);
         setSelectedBranch(parsed.branch || (linkedTab ? 'all' : getHomeBranch(user, data.vehicles)));
         if (['branches', 'trend', 'head2head'].includes(parsed.subtab)) {
           setExecSubTab(parsed.subtab);
@@ -440,6 +443,9 @@ export default function App() {
     setSelectedBranch('all');
     setExecSubTab('branches');
     setKpiSubTab('overview');
+    setCompareFrom(null);
+    setCompareMode('branch');
+    setIsSelfDetailOpen(false);
     setSelectedCarCode(null);
     setSingleViewCarId(null);
     hasUrlMonthOverrideRef.current = false;
@@ -477,6 +483,16 @@ export default function App() {
     [currentUser]
   );
 
+  // Pick a person on the new pages; the branch field follows when they belong to another branch
+  const handleSelectPerson = useCallback(
+    (v, targetTab = null) => {
+      if (!v) return;
+      if (selectedBranch !== 'all' && isManagementRole(currentUser)) setSelectedBranch(v.general.branch);
+      handleSelectVehicle(v, targetTab);
+    },
+    [currentUser, selectedBranch, handleSelectVehicle]
+  );
+
   const handleSelectBranchState = useCallback(
     (branchVal) => {
       if (!isManagementRole(currentUser)) return;
@@ -486,6 +502,18 @@ export default function App() {
       setSelectedBranch(norm);
     },
     [currentUser]
+  );
+
+  // Pages that show one person move on to the first person of the newly chosen branch
+  const handleSelectPersonBranch = useCallback(
+    (branchVal) => {
+      handleSelectBranchState(branchVal);
+      if (branchVal !== 'all' && currentSelectedVehicle?.general.branch !== branchVal) {
+        setSelectedCarCode(null);
+        setSingleViewCarId(null);
+      }
+    },
+    [handleSelectBranchState, currentSelectedVehicle]
   );
 
   const handleSelectExecSubTab = useCallback(
@@ -531,6 +559,8 @@ export default function App() {
         branch: selectedBranch !== 'all' ? selectedBranch : null,
         subtab: safeActiveTab === 'kpi_board' ? kpiSubTab : execSubTab,
         mtab: mobileTab,
+        from: compareFrom,
+        by: compareMode,
       },
       currentUser,
       { visibleVehicles, availableMonthKeys: monthKeys }
@@ -565,6 +595,8 @@ export default function App() {
     execSubTab,
     kpiSubTab,
     mobileTab,
+    compareFrom,
+    compareMode,
     visibleVehicles,
     showNotification,
   ]);
@@ -576,8 +608,16 @@ export default function App() {
     }
     hasUrlMonthOverrideRef.current = false;
     historyPushPendingRef.current = true;
+    // Follow the person, not the car: the same car can belong to someone else in another month
+    const samePerson = findSamePerson(getCachedParsedMonth(getMonthData(key))?.vehicles, currentSelectedVehicle);
+    if (samePerson) setSelectedCarCode(samePerson.general.carCode);
     setSelectedMonthState(key);
     setSelectedMonthKey(key);
+    if (currentSelectedVehicle && !samePerson && (safeActiveTab === 'person' || (safeActiveTab === 'compare' && compareMode === 'person'))) {
+      showNotification(`ไม่มีข้อมูลของ ${currentSelectedVehicle.general.fullName} ในเดือนนี้ จึงแสดงคนอื่นแทน`, 'info');
+      return;
+    }
+    if (MAIN_TAB_KEYS.includes(safeActiveTab)) return;
     showNotification(`สลับข้อมูลเป็นเดือน: ${getMonthData(key)?.label || key}`, 'info');
   };
 
@@ -758,10 +798,122 @@ export default function App() {
     );
   }
 
+  const baseMonthKey =
+    compareFrom || getPreviousMonth(allMonthsList, selectedMonthKey)?.key || selectedMonthKey;
+  const goHome = () => (canManage ? navigateTab(getHomeTab(currentUser)) : setIsSelfDetailOpen(false));
+
+  const reportItems = [
+    { key: 'single', label: 'ตรวจรายคัน ทุกหัวข้อ' },
+    { key: 'vehicles', label: 'รายการรถทุกคัน' },
+    { key: 'analytics', label: 'สถิติสาขา' },
+    { key: 'kpi_board', label: 'ตารางกราฟ KPI' },
+    { key: 'executive', label: 'เปรียบเทียบแบบละเอียด' },
+    { key: 'looker_scores', label: 'คะแนนกลุ่มงาน 2569' },
+  ]
+    .filter(({ key }) => canAccessTab(currentUser, key))
+    .map(({ key, label }) => ({ label, isActive: safeActiveTab === key, onClick: () => navigateTab(key), key }));
+  const mobileReportItems = reportItems.filter(({ key }) => key === 'single' || key === 'executive');
+
+  const accountItems = [
+    canUpload && { label: 'เพิ่มเดือน', onClick: () => setIsUploadNewMonthOpen(true) },
+    canSync && {
+      label: isRefreshing ? 'กำลังซิงค์ข้อมูล' : 'ซิงค์จาก Google Sheet',
+      onClick: () => !isRefreshing && handleRefreshCurrentMonth(),
+    },
+    canAudit && { label: 'ตรวจบันทึกข้อมูล', isActive: safeActiveTab === 'audit', onClick: () => navigateTab('audit') },
+    canManageData && { label: 'จัดการข้อมูลและสาขา', onClick: () => setIsDataManagerOpen(true) },
+    canApproveUsers && { label: 'อนุมัติพนักงาน', badge: pendingUsersCount, onClick: () => setIsApprovalModalOpen(true) },
+    { label: linkCopied ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์หน้านี้', onClick: handleCopyPageLink },
+    { label: 'ออกจากระบบ', onClick: handleLogout },
+  ].filter(Boolean);
+  const shownPendingCount = canApproveUsers ? pendingUsersCount : 0;
+
+  const isMainPage = canManage && MAIN_TAB_KEYS.includes(safeActiveTab);
+  const mainPage = isMainPage && (
+    <Suspense fallback={PAGE_LOADING}>
+      {safeActiveTab === 'overview' && (
+        <OverviewView
+          vehicles={visibleVehicles}
+          allMonths={allMonthsList}
+          selectedMonthKey={selectedMonthKey}
+          onSelectMonth={handleSelectMonth}
+          branches={branches}
+          selectedBranch={selectedBranch}
+          onSelectBranch={handleSelectBranchState}
+          onSelectPerson={(v) => handleSelectPerson(v, 'person')}
+        />
+      )}
+      {safeActiveTab === 'compare' && (
+        <CompareView
+          vehicles={visibleVehicles}
+          allMonths={allMonthsList}
+          selectedMonthKey={selectedMonthKey}
+          onSelectMonth={handleSelectMonth}
+          baseMonthKey={baseMonthKey}
+          onSelectBaseMonth={setCompareFrom}
+          mode={compareMode}
+          onSelectMode={setCompareMode}
+          branches={branches}
+          selectedBranch={selectedBranch}
+          onSelectBranch={handleSelectPersonBranch}
+          person={currentSelectedVehicle}
+          onSelectPerson={handleSelectPerson}
+        />
+      )}
+      {safeActiveTab === 'person' && (
+        <PersonView
+          vehicles={visibleVehicles}
+          person={currentSelectedVehicle}
+          onSelectPerson={handleSelectPerson}
+          allMonths={allMonthsList}
+          selectedMonthKey={selectedMonthKey}
+          onSelectMonth={handleSelectMonth}
+          branches={branches}
+          selectedBranch={selectedBranch}
+          onSelectBranch={handleSelectPersonBranch}
+          onShowDetail={() => {
+            navigateTab('single');
+            setMobileTab('all_items');
+          }}
+          onPrint={setPrintVehicle}
+        />
+      )}
+      {safeActiveTab === 'excellence_annual' && (
+        <AnnualExcellenceView selectedBranch={selectedBranch} onSelectBranch={handleSelectBranchState} canSync={canSync} />
+      )}
+    </Suspense>
+  );
+
+  const notificationToast = notification && (
+    <div role="status" className="fixed bottom-20 md:bottom-4 inset-x-4 md:left-auto z-50 no-print">
+      <div className={`p-4 rounded-xl shadow-lg flex items-center gap-3 text-white ${notification.type === 'error' ? 'bg-warn' : 'bg-ink'}`}>
+        {notification.type === 'success' ? (
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
+        ) : (
+          <AlertCircle className="w-5 h-5 shrink-0" />
+        )}
+        <span className="text-sm font-medium">{notification.msg}</span>
+      </div>
+    </div>
+  );
+
   // 2. IF MOBILE DEVICE, RENDER MOBILE-OPTIMIZED UI
   if (isMobile) {
     return (
       <>
+        {notificationToast}
+        {isMainPage ? (
+          <MobileShell
+            activeTab={safeActiveTab}
+            onSelectTab={navigateTab}
+            onGoHome={goHome}
+            currentUser={currentUser}
+            menuItems={[...mobileReportItems, ...accountItems]}
+            pendingCount={shownPendingCount}
+          >
+            {mainPage}
+          </MobileShell>
+        ) : (
         <MobileVehicleView
           vehicle={currentSelectedVehicle}
           allVehicles={visibleVehicles}
@@ -786,7 +938,9 @@ export default function App() {
           onSelectExecSubTab={handleSelectExecSubTab}
           trendBranchFilter={selectedBranch}
           onSelectTrendBranch={handleSelectBranchState}
+          onGoHome={goHome}
         />
+        )}
 
         <Suspense fallback={null}>
           {printVehicle && (
@@ -842,186 +996,32 @@ export default function App() {
 
   // 3. IF DESKTOP COMPUTER, RENDER FULL DESKTOP UI
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
-      
-      {/* Navbar with Month Selector & User session */}
-      <div className="relative">
-        <Navbar
-          meta={data.meta}
-          allMonths={allMonthsList}
-          selectedMonthKey={selectedMonthKey}
-          onSelectMonth={handleSelectMonth}
-          activeTab={safeActiveTab}
-          setActiveTab={navigateTab}
-          onRefreshFromSheet={handleRefreshCurrentMonth}
-          isRefreshing={isRefreshing}
-          onOpenUploadNewMonth={() => canUpload && setIsUploadNewMonthOpen(true)}
-          currentUser={currentUser}
-          selectedBranch={selectedBranch}
-          branches={branches}
-        />
-
-        {/* Current User Session Bar on Desktop */}
-        <div className="bg-slate-900 text-white text-xs px-4 py-1.5 flex items-center justify-between no-print relative">
-          <div className="max-w-7xl mx-auto w-full flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-sky-400" />
-              <span>
-                เข้าสู่ระบบโดย: <strong>{currentUser.name}</strong> (
-                {isSelfOnly
-                  ? `รหัสพนักงาน ${currentUser.empId} • ${currentUser.roleLabel || (currentUser.role === 'contractor' ? 'ผู้ประกอบการ (ผปก.)' : 'พนักงานขับรถ')}`
-                  : currentUser.title || 'หัวหน้างาน'}
-                )
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 font-bold">
-                {getAccessLabel(currentUser)}
-              </span>
-            </span>
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleCopyPageLink}
-                title="คัดลอกลิงค์หน้านี้เพื่อส่งต่อ"
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold transition-colors text-xs cursor-pointer border ${
-                  linkCopied
-                    ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border-slate-700'
-                }`}
-              >
-                {linkCopied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>คัดลอกลิงค์แล้ว</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 className="w-3.5 h-3.5" />
-                    <span>คัดลอกลิงค์</span>
-                  </>
-                )}
-              </button>
-              {hasSettingsMenu && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setIsSettingsMenuOpen((prev) => !prev)}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold transition-colors text-xs cursor-pointer border border-slate-700"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-sky-400" />
-                    <span>ตั้งค่า</span>
-                    {canApproveUsers && pendingUsersCount > 0 && (
-                      <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 py-0.2 rounded-full">
-                        {pendingUsersCount}
-                      </span>
-                    )}
-                    <ChevronDown className="w-3 h-3 text-slate-400" />
-                  </button>
-
-                  {isSettingsMenuOpen && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-40"
-                        onClick={() => setIsSettingsMenuOpen(false)}
-                      />
-                      <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50 text-slate-800">
-                        <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          การตรวจสอบและจัดการระบบ
-                        </div>
-                        {canAudit && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsSettingsMenuOpen(false);
-                              navigateTab('audit');
-                            }}
-                            className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-sky-50 flex items-center justify-between cursor-pointer ${
-                              safeActiveTab === 'audit' ? 'bg-sky-50 text-sky-700 font-bold' : ''
-                            }`}
-                          >
-                            <span className="flex items-center gap-2.5">
-                              <ClipboardCheck className="w-4 h-4 text-sky-600 shrink-0" />
-                              <span>ตรวจบันทึกข้อมูล</span>
-                            </span>
-                            {safeActiveTab === 'audit' && (
-                              <span className="text-[10px] text-sky-600 font-bold">กำลังเปิด</span>
-                            )}
-                          </button>
-                        )}
-                        {canManageData && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsSettingsMenuOpen(false);
-                              setIsDataManagerOpen(true);
-                            }}
-                            className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <Database className="w-4 h-4 text-slate-600 shrink-0" />
-                            <span>จัดการข้อมูลและสาขา</span>
-                          </button>
-                        )}
-                        {canApproveUsers && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsSettingsMenuOpen(false);
-                              setIsApprovalModalOpen(true);
-                            }}
-                            className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center justify-between cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2.5">
-                              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                              <span>จัดการอนุมัติพนักงาน</span>
-                            </span>
-                            {pendingUsersCount > 0 && (
-                              <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-1.5 rounded-full">
-                                {pendingUsersCount}
-                              </span>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-              <button
-                onClick={handleLogout}
-                className="text-slate-300 hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>ออกจากระบบ</span>
-              </button>
+    <div className="min-h-screen flex flex-col bg-ground text-ink font-sans tabular-nums">
+      <Navbar
+        activeTab={safeActiveTab}
+        onSelectTab={navigateTab}
+        onGoHome={goHome}
+        currentUser={currentUser}
+        reportItems={reportItems}
+        accountItems={accountItems}
+        pendingCount={shownPendingCount}
+        monthPicker={
+          !isMainPage && !(isSelfOnly && !isSelfDetailOpen) && (
+            <div className="flex items-center">
+              <MonthField label="" months={allMonthsList} value={selectedMonthKey} onChange={handleSelectMonth} />
             </div>
-          </div>
-        </div>
-      </div>
+          )
+        }
+      />
 
-      {/* Floating Notification */}
-      {notification && (
-        <div className="fixed bottom-4 right-4 z-50 animate-in slide-in-from-bottom duration-300">
-          <div className={`p-4 rounded-xl shadow-lg border flex items-center space-x-3 ${
-            notification.type === 'success' 
-              ? 'bg-emerald-900 text-white border-emerald-700' 
-              : notification.type === 'error'
-              ? 'bg-rose-900 text-white border-rose-700'
-              : 'bg-slate-900 text-white border-slate-700'
-          }`}>
-            {notification.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-            )}
-            <span className="text-xs sm:text-sm font-medium">{notification.msg}</span>
-          </div>
-        </div>
-      )}
+      {notificationToast}
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        
-        {/* KPI Stat Cards for Current Month (เฉพาะสิทธิ์ผู้บริหาร/เจ้าหน้าที่ และซ่อนในหน้าวิเคราะห์/รายงานพิเศษเพื่อความกระชับ) */}
-        {canManage && safeActiveTab !== 'analytics' && safeActiveTab !== 'kpi_board' && safeActiveTab !== 'executive' && safeActiveTab !== 'audit' && safeActiveTab !== 'excellence_annual' && safeActiveTab !== 'looker_scores' && (
+      <main className="flex-1 max-w-7xl w-full mx-auto px-6 lg:px-8 py-8">
+        {mainPage}
+
+        {/* KPI stat cards for the per-car report pages */}
+        {canManage && (safeActiveTab === 'single' || safeActiveTab === 'vehicles') && (
           <DashboardStats 
             summary={activeSummary} 
             onFilterChange={(key, val) => {
@@ -1032,7 +1032,31 @@ export default function App() {
         )}
 
         {/* TAB 1: SINGLE VEHICLE DRILLDOWN (ใช้ร่วมกันทั้งเจ้าหน้าที่และโหมดดูของตนเองสำหรับ ผปก./พนักงาน) */}
-        {safeActiveTab === 'single' && (
+        {isSelfOnly && !isSelfDetailOpen && (
+          <Suspense fallback={PAGE_LOADING}>
+            <PersonView
+              isSelf
+              vehicles={visibleVehicles}
+              person={currentSelectedVehicle}
+              onSelectPerson={handleSelectVehicle}
+              allMonths={allMonthsList}
+              selectedMonthKey={selectedMonthKey}
+              onSelectMonth={handleSelectMonth}
+              onShowDetail={() => setIsSelfDetailOpen(true)}
+              onPrint={setPrintVehicle}
+            />
+          </Suspense>
+        )}
+        {isSelfOnly && isSelfDetailOpen && (
+          <button
+            type="button"
+            onClick={() => setIsSelfDetailOpen(false)}
+            className="min-h-11 mb-4 px-4 inline-flex items-center gap-2 rounded-lg border border-edge bg-white font-semibold cursor-pointer hover:bg-ground"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> กลับหน้าสรุป
+          </button>
+        )}
+        {safeActiveTab === 'single' && (canManage || isSelfDetailOpen) && (
           <SingleVehicleView
             vehicles={visibleVehicles}
             selectedVehicleId={currentSelectedVehicle?.id || singleViewCarId}
@@ -1046,7 +1070,7 @@ export default function App() {
           />
         )}
 
-        <Suspense fallback={<div className="py-16 text-center text-sm text-slate-400 font-medium">กำลังโหลดข้อมูลหน้านี้...</div>}>
+        <Suspense fallback={PAGE_LOADING}>
           {/* TAB 2: ALL VEHICLES OVERVIEW (MANAGEMENT ONLY) */}
           {canManage && safeActiveTab === 'vehicles' && (
             <div>
@@ -1161,7 +1185,7 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigateTab('single')}
+                  onClick={goHome}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
@@ -1181,11 +1205,6 @@ export default function App() {
                 }}
               />
             </div>
-          )}
-
-          {/* TAB 6: ANNUAL EXCELLENCE 2569 VIEW (MANAGEMENT ONLY) */}
-          {canManage && safeActiveTab === 'excellence_annual' && (
-            <AnnualExcellenceView />
           )}
 
           {/* TAB 7: LOOKER SCORES 2569 VIEW (MANAGEMENT ONLY) */}

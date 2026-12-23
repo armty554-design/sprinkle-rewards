@@ -1,232 +1,159 @@
-import React from 'react';
-import { 
-  Truck, 
-  RotateCw, 
-  Plus, 
-  BarChart2, 
-  Calendar,
-  Layers, 
-  ChevronDown, 
-  TrendingUp, 
-  Trophy,
-  Sparkles,
-  Activity
-} from 'lucide-react';
-import { isManagementRole, hasPermission } from '../utils/authHelpers';
+import React, { useState } from 'react';
+import { ChevronDown, Home, ArrowUpDown, User, Trophy, Menu } from 'lucide-react';
+import { getAccessLabel, isManagementRole } from '../utils/authHelpers';
 
-export default function Navbar({ 
-  meta, 
-  allMonths, 
-  selectedMonthKey, 
-  onSelectMonth, 
-  activeTab, 
-  setActiveTab, 
-  onRefreshFromSheet, 
-  isRefreshing, 
-  onOpenUploadNewMonth, 
-  currentUser, 
-  selectedBranch = 'all', 
-  branches = [] 
-}) {
+export const MAIN_TABS = [
+  { key: 'overview', label: 'ภาพรวม', shortLabel: 'ภาพรวม', icon: Home },
+  { key: 'compare', label: 'เปรียบเทียบ', shortLabel: 'เปรียบเทียบ', icon: ArrowUpDown },
+  { key: 'person', label: 'รายบุคคล', shortLabel: 'รายบุคคล', icon: User },
+  { key: 'excellence_annual', label: 'มาตรฐานยอดเยี่ยม', shortLabel: 'ยอดเยี่ยม', icon: Trophy },
+];
+
+/** Dropdown for a list of `{ label, onClick, isActive, badge }`. Shared by the reports and account menus. */
+function DropdownMenu({ trigger, triggerClass, label, header, items, badge = 0 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setIsOpen(false)}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+        className={`min-h-11 px-3 rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${triggerClass}`}
+      >
+        {trigger}
+        {badge > 0 && <span className="px-1.5 rounded-full bg-warn text-white text-xs font-semibold">{badge}</span>}
+      </button>
+      {isOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
+          <div className="absolute right-0 mt-1 w-72 max-w-[calc(100vw-2rem)] py-1.5 bg-white border border-edge rounded-xl shadow-lg z-50">
+            {header}
+            {items.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                aria-current={item.isActive ? 'page' : undefined}
+                onClick={() => {
+                  setIsOpen(false);
+                  item.onClick();
+                }}
+                className={`w-full min-h-11 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-ground ${
+                  item.isActive ? 'text-sea font-semibold' : ''
+                }`}
+              >
+                {item.label}
+                {item.badge > 0 && <span className="px-1.5 rounded-full bg-warn text-white text-xs font-semibold">{item.badge}</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Brand({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="min-h-11 text-lg font-bold whitespace-nowrap cursor-pointer">
+      Sprinkle <span className="font-normal text-mut">รางวัลมาตรฐาน</span>
+    </button>
+  );
+}
+
+function AccountHeader({ user }) {
+  return (
+    <div className="px-4 pb-2 mb-1.5 border-b border-line">
+      <div className="font-semibold">{user.name}</div>
+      <div className="text-sm text-mut">{getAccessLabel(user)} · รหัส {user.empId}</div>
+      {user.title && <div className="text-sm text-mut">{user.title}</div>}
+    </div>
+  );
+}
+
+/** Desktop header. `monthPicker` is only passed on the older report pages, which have no month field of their own. */
+export default function Navbar({ activeTab, onSelectTab, onGoHome, currentUser, reportItems, accountItems, pendingCount, monthPicker }) {
   const canManage = isManagementRole(currentUser);
-  const canUpload = hasPermission(currentUser, 'uploadData');
-  const canSync = hasPermission(currentUser, 'syncData');
-
-  // Format branch label compactly so 18 branches don't stretch the header
-  const branchDisplayLabel = !canManage
-    ? (currentUser?.branch ? `สาขา ${currentUser.branch}` : 'ข้อมูลส่วนบุคคล')
-    : selectedBranch !== 'all'
-    ? `สาขา ${selectedBranch}`
-    : (branches.length > 3 
-        ? `ครบทั้ง ${branches.length} สาขาปฏิบัติการ` 
-        : (branches.length > 0 ? `สาขา ${branches.join(', ')}` : `สาขา ${meta?.branch || 'รามอินทรา'}`));
+  const isReportOpen = reportItems.some((item) => item.isActive);
 
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 no-print shadow-xs">
-      
-      {/* TIER 1: BRAND, COMPACT BRANCH & MONTH PICKER */}
-      <div className="border-b border-slate-100 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-13 gap-3">
-            
-            {/* Logo & Brand */}
-            <div className="flex items-center space-x-3 shrink-0">
-              <div className="w-8 h-8 rounded-xl bg-sky-500 text-white flex items-center justify-center font-bold shadow-xs">
-                <Truck className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <span className="font-bold text-slate-900 text-sm sm:text-base tracking-tight">Sprinkle</span>
-                  <span className="text-slate-300">|</span>
-                  <span className="text-[11px] sm:text-xs font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md">
-                    รางวัลมาตรฐาน
-                  </span>
-                </div>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium">
-                  {branchDisplayLabel}
-                </p>
-              </div>
-            </div>
-
-            {/* Middle & Right: Month Selector + Add Month + Sync */}
-            <div className="flex items-center space-x-2 shrink-0">
-              {/* Month Selector Pill */}
-              <div className="relative flex items-center">
-                <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
-                <select
-                  value={selectedMonthKey}
-                  onChange={(e) => onSelectMonth(e.target.value)}
-                  className="pl-8 pr-7 py-1.5 text-xs font-bold bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200 transition-colors cursor-pointer appearance-none focus:outline-hidden focus:ring-2 focus:ring-sky-500/20"
-                >
-                  {allMonths.map((m, idx) => (
-                    <option key={m.key} value={m.key}>
-                      {m.label} {idx === 0 ? '(ล่าสุด)' : ''}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 pointer-events-none" />
-              </div>
-
-              {/* Upload New Month Button & Sync button (only for roles with the matching permission) */}
-              {canUpload && (
-                <button
-                  onClick={onOpenUploadNewMonth}
-                  title="นำเข้าไฟล์เดือนใหม่ (เฉพาะรหัสออฟฟิศ/แอดมิน)"
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>เพิ่มเดือน</span>
-                </button>
-              )}
-              {canSync && (
-                <button
-                  onClick={onRefreshFromSheet}
-                  disabled={isRefreshing}
-                  title="ซิงค์ข้อมูลล่าสุดจาก Google Sheet ทันที (ระบบตรวจอัปเดตเดือนใหม่อัตโนมัติเมื่อเปิดหน้าเว็บ)"
-                  className="p-1.5 sm:p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <RotateCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isRefreshing ? 'animate-spin text-sky-500' : ''}`} />
-                </button>
-              )}
-            </div>
-
-          </div>
+    <header className="bg-white border-b border-line sticky top-0 z-30 no-print">
+      <div className="max-w-7xl mx-auto px-6 lg:px-8 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-1">
+        <Brand onClick={onGoHome} />
+        {canManage && (
+          <nav aria-label="เมนูหลัก" className="flex flex-wrap items-center gap-1">
+            {MAIN_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-current={activeTab === tab.key ? 'page' : undefined}
+                onClick={() => onSelectTab(tab.key)}
+                className={`min-h-11 px-3 lg:px-4 rounded-lg cursor-pointer ${
+                  activeTab === tab.key ? 'bg-pale text-sea font-semibold' : 'font-medium hover:bg-ground'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+            <DropdownMenu
+              label="เมนูรายงาน"
+              items={reportItems}
+              triggerClass={isReportOpen ? 'bg-pale text-sea font-semibold' : 'font-medium hover:bg-ground'}
+              trigger={<>รายงาน <ChevronDown className="w-4 h-4" aria-hidden="true" /></>}
+            />
+          </nav>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          {monthPicker}
+          <DropdownMenu
+            label="บัญชีและการจัดการ"
+            items={accountItems}
+            badge={pendingCount}
+            header={<AccountHeader user={currentUser} />}
+            triggerClass="font-medium hover:bg-ground"
+            trigger={<>{getAccessLabel(currentUser)} <ChevronDown className="w-4 h-4" aria-hidden="true" /></>}
+          />
         </div>
       </div>
-
-      {/* TIER 2: STREAMLINED NAVIGATION TABS (MANAGEMENT ONLY — HIDDEN FOR CONTRACTOR / DRIVER) */}
-      {canManage && (
-        <div className="bg-slate-50/90 border-b border-slate-200/80 backdrop-blur-xs">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <nav className="flex items-center gap-1.5 overflow-x-auto py-1.5 no-scrollbar text-xs font-medium">
-              
-              {/* GROUP 1: OPERATIONAL TABS */}
-              {/* Tab 1: ตรวจรายคัน */}
-              <button
-                onClick={() => setActiveTab('single')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'single'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200 ring-1 ring-sky-500/20'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-              >
-                <Layers className={`w-3.5 h-3.5 ${activeTab === 'single' ? 'text-sky-500' : 'text-slate-400'}`} />
-                <span>ตรวจรายคัน</span>
-              </button>
-
-              {/* Tab 2: ภาพรวมทุกคัน */}
-              <button
-                onClick={() => setActiveTab('vehicles')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'vehicles'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200 ring-1 ring-sky-500/20'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-              >
-                <Truck className={`w-3.5 h-3.5 ${activeTab === 'vehicles' ? 'text-sky-500' : 'text-slate-400'}`} />
-                <span>ภาพรวม<span className="hidden sm:inline">ทุกคัน</span></span>
-              </button>
-
-              {/* Tab 3: สถิติสาขา */}
-              <button
-                onClick={() => setActiveTab('analytics')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'analytics'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs border border-slate-200 ring-1 ring-sky-500/20'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-              >
-                <BarChart2 className={`w-3.5 h-3.5 ${activeTab === 'analytics' ? 'text-sky-500' : 'text-slate-400'}`} />
-                <span>สถิติ<span className="hidden sm:inline">สาขา</span></span>
-              </button>
-
-              {/* Tab 3.5: ตารางกราฟ KPI (ครบทั้ง 36 หัวข้อผลงานรางวัลมาตรฐาน) */}
-              <button
-                onClick={() => setActiveTab('kpi_board')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'kpi_board'
-                    ? 'bg-sky-600 text-white font-bold shadow-xs ring-1 ring-sky-500/30'
-                    : 'text-sky-800 hover:text-sky-950 bg-sky-50/80 hover:bg-sky-100/80 border border-sky-200/80 font-semibold'
-                }`}
-                title="ตารางกราฟ KPI ผลงานรางวัลมาตรฐานครบทุกหัวข้อ แยกสาขาและเดือน"
-              >
-                <Activity className={`w-3.5 h-3.5 ${activeTab === 'kpi_board' ? 'text-white' : 'text-sky-600'}`} />
-                <span>ตารางกราฟ KPI</span>
-              </button>
-
-              {/* Divider */}
-              <div className="h-4 w-px bg-slate-300 mx-1 shrink-0" />
-
-              {/* GROUP 2: EXECUTIVE & REPORTS TABS */}
-              {/* Tab 4: เปรียบเทียบผู้บริหาร */}
-              <button
-                onClick={() => setActiveTab('executive')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'executive'
-                    ? 'bg-slate-900 text-white font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-                title="เปรียบเทียบข้ามสาขา / ข้ามเดือน"
-              >
-                <TrendingUp className={`w-3.5 h-3.5 ${activeTab === 'executive' ? 'text-sky-400' : 'text-slate-400'}`} />
-                <span>เปรียบเทียบ<span className="hidden md:inline">สาขา / เดือน</span></span>
-              </button>
-
-              {/* Tab 5: รวมมาตรฐานยอดเยี่ยม 2569 */}
-              <button
-                onClick={() => setActiveTab('excellence_annual')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'excellence_annual'
-                    ? 'bg-amber-500 text-amber-950 font-black shadow-xs ring-1 ring-amber-400'
-                    : 'text-amber-900 hover:text-amber-950 bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200/80 font-bold'
-                }`}
-                title="สรุปผลคะแนนและเงินรางวัลมาตรฐานทั้งปี 2569 รายคัน"
-              >
-                <Trophy className={`w-3.5 h-3.5 ${activeTab === 'excellence_annual' ? 'text-amber-950' : 'text-amber-600'}`} />
-                <span>มาตรฐานยอดเยี่ยม <span className="hidden sm:inline">2569</span></span>
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              </button>
-
-              {/* Tab 6: คะแนนแยกกลุ่มงาน (Looker Data) */}
-              <button
-                onClick={() => setActiveTab('looker_scores')}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  activeTab === 'looker_scores'
-                    ? 'bg-emerald-600 text-white font-bold shadow-xs ring-1 ring-emerald-400'
-                    : 'text-emerald-900 hover:text-emerald-950 bg-emerald-50/80 hover:bg-emerald-100/80 border border-emerald-200/80 font-semibold'
-                }`}
-                title="ผลคะแนนแยก 4 กลุ่มงานตลอดทั้ง 9 เดือน ครบทั้ง 18 สาขา (Looker Data)"
-              >
-                <Sparkles className={`w-3.5 h-3.5 ${activeTab === 'looker_scores' ? 'text-white' : 'text-emerald-600'}`} />
-                <span>คะแนนกลุ่มงาน 69</span>
-                <span className="text-[10px] px-1 py-0.2 rounded bg-emerald-200/60 text-emerald-800 font-bold hidden sm:inline">Looker</span>
-              </button>
-
-            </nav>
-          </div>
-        </div>
-      )}
-
     </header>
+  );
+}
+
+/** Phone frame for the main pages: slim header on top and the four main pages at the bottom. */
+export function MobileShell({ activeTab, onSelectTab, onGoHome, currentUser, menuItems, pendingCount, children }) {
+  return (
+    <div className="min-h-screen bg-ground text-ink font-sans tabular-nums">
+      <header className="bg-white border-b border-line sticky top-0 z-30 px-4 py-1 flex items-center justify-between no-print">
+        <Brand onClick={onGoHome} />
+        <DropdownMenu
+          label="เมนู"
+          items={menuItems}
+          badge={pendingCount}
+          header={<AccountHeader user={currentUser} />}
+          triggerClass="-mr-3"
+          trigger={<Menu className="w-6 h-6" aria-hidden="true" />}
+        />
+      </header>
+      <main className="p-4 pb-24">{children}</main>
+      <nav aria-label="เมนูหลัก" className="fixed bottom-0 inset-x-0 z-30 grid grid-cols-4 bg-white border-t border-line pb-[env(safe-area-inset-bottom)] no-print">
+        {MAIN_TABS.map((tab) => {
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => onSelectTab(tab.key)}
+              className={`min-h-[60px] flex flex-col items-center justify-center gap-0.5 text-[13px] cursor-pointer ${
+                isActive ? 'text-sea font-bold' : 'text-mut font-medium'
+              }`}
+            >
+              <tab.icon className="w-[22px] h-[22px]" aria-hidden="true" />
+              {tab.shortLabel}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }

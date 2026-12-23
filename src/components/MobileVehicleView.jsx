@@ -1,28 +1,23 @@
 import React, { useState, lazy, Suspense } from 'react';
-import { 
-  Coins, 
-  AlertTriangle, 
-  CheckCircle2, 
-  XCircle, 
-  ChevronDown, 
-  Printer, 
-  Truck, 
-  User, 
-  Clock, 
-  Layers, 
-  ChevronRight,
+import {
+  Coins,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  User,
+  Layers,
   LogOut,
-  Calendar,
   ShieldCheck,
   Database,
-  TrendingUp,
   ClipboardCheck,
   Settings,
   ArrowLeft,
   Link2,
-  Check
+  Check,
+  Home,
 } from 'lucide-react';
-import { isManagementRole, canAccessTab, hasPermission } from '../utils/authHelpers';
+import { isManagementRole, isSelfOnlyRole, canAccessTab, hasPermission } from '../utils/authHelpers';
+import DriverSummary from './dashboard/DriverSummary';
 
 const ExecutiveComparisonView = lazy(() => import('./ExecutiveComparisonView'));
 const BranchSubmissionAuditView = lazy(() => import('./BranchSubmissionAuditView'));
@@ -51,6 +46,7 @@ export default function MobileVehicleView({
   onSelectExecSubTab,
   trendBranchFilter,
   onSelectTrendBranch,
+  onGoHome,
 }) {
   const [internalMobileTab, setInternalMobileTab] = useState('summary'); // 'summary', 'defects', 'all_items', 'executive', 'audit'
   const [expandedGroup, setExpandedGroup] = useState('g1');
@@ -97,7 +93,7 @@ export default function MobileVehicleView({
               >
                 {allMonths.map(m => (
                   <option key={m.key} value={m.key}>
-                    {m.label.replace(' 2569', '')}
+                    {m.label}
                   </option>
                 ))}
               </select>
@@ -152,7 +148,7 @@ export default function MobileVehicleView({
       {/* Mobile Top App Bar */}
       <header className="bg-white border-b border-slate-200/80 sticky top-0 z-40 px-4 py-3 flex items-center justify-between shadow-2xs">
         <div className="flex items-center space-x-2.5">
-          <div className="w-8 h-8 rounded-lg bg-sky-500 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
+          <div className="min-w-8 h-8 px-1.5 rounded-lg bg-sea text-white flex items-center justify-center font-bold text-xs">
             {general.carCode}
           </div>
           <div>
@@ -188,7 +184,7 @@ export default function MobileVehicleView({
             >
               {allMonths.map(m => (
                 <option key={m.key} value={m.key}>
-                  {m.label.replace(' 2569', '')}
+                  {m.label}
                 </option>
               ))}
             </select>
@@ -321,145 +317,14 @@ export default function MobileVehicleView({
         
         {/* TAB 1: SUMMARY / PAY STATEMENT */}
         {mobileTab === 'summary' && (
-          <div className="space-y-4">
-            
-            {/* Big Net Reward Card */}
-            <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs text-center">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
-                เงินรางวัลสุทธิประจำเดือน ({currentMonthLabel})
-              </span>
-              <div className={`text-4xl font-black mt-1 tracking-tight ${
-                totals.totalReward < 0 ? 'text-rose-600' : totals.totalReward > 0 ? 'text-emerald-600' : 'text-slate-400'
-              }`}>
-                {totals.totalReward < 0 ? `-฿${Math.abs(totals.totalReward).toLocaleString()}` : `฿${totals.totalReward.toLocaleString()}`}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
-                <span className={`text-xs px-2.5 py-0.5 rounded-lg font-bold ${
-                  totals.totalPercent >= 95 ? 'bg-emerald-100 text-emerald-800' : totals.totalPercent >= 85 ? 'bg-sky-100 text-sky-800' : 'bg-rose-100 text-rose-800'
-                }`}>
-                  คะแนนรวม: {totals.totalScore} ({totals.totalPercent}%)
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className={`text-xs font-bold px-2.5 py-0.5 rounded-lg ${
-                  totals.overallLevel.includes('<') || totals.totalPercent < 85 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
-                }`}>
-                  ผลประเมิน: {totals.overallLevel}
-                </span>
-              </div>
-
-              {!general.qualified && (
-                <div className="mt-3 text-xs bg-rose-50 text-rose-700 font-medium py-1.5 px-3 rounded-xl border border-rose-200 inline-block">
-                  ยอดส่งไม่ถึงเกณฑ์ 3,000 ถัง (ส่งได้ {general.totalDelivered.toLocaleString()} ถัง)
-                </div>
-              )}
-            </div>
-
-            {/* Quick stats grid */}
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
-                <span className="text-slate-400 block text-[11px]">ยอดส่งจริง</span>
-                <strong className="text-slate-800 text-sm font-bold">{general.totalDelivered.toLocaleString()} ถัง</strong>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
-                <span className="text-slate-400 block text-[11px]">สมาชิก</span>
-                <strong className="text-slate-800 text-sm font-bold">{general.totalMembers.toLocaleString()} ราย</strong>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
-                <span className="text-slate-400 block text-[11px]">ระยะทาง</span>
-                <strong className="text-slate-800 text-sm font-bold">{general.distance.toLocaleString()} กม.</strong>
-              </div>
-            </div>
-
-            {/* Pending deduction alert */}
-            {totals.pendingDeduction > 0 && (
-              <div className="bg-rose-50 p-4 rounded-2xl border border-rose-200 text-xs text-rose-900 flex justify-between items-center">
-                <div className="flex items-center space-x-2">
-                  <Clock className="w-4 h-4 text-rose-600" />
-                  <span className="font-semibold">ยอดค้างรอหักเดือนถัดไป:</span>
-                </div>
-                <strong className="text-sm font-bold text-rose-700">฿{totals.pendingDeduction.toLocaleString()} บ.</strong>
-              </div>
-            )}
-
-            {/* Summary card for defects */}
-            <div 
-              onClick={() => setMobileTab('defects')}
-              className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
-                hasDefects 
-                  ? 'bg-amber-50/70 border-amber-200' 
-                  : 'bg-emerald-50/70 border-emerald-200'
-              }`}
-            >
-              <div className="flex items-center space-x-3">
-                {hasDefects ? (
-                  <AlertTriangle className="w-6 h-6 text-amber-500 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
-                )}
-                <div>
-                  <h4 className="font-bold text-xs sm:text-sm text-slate-900">
-                    {hasDefects ? `พบรายการที่ตกเกณฑ์ / ถูกหัก (${defects.length} ข้อ)` : 'ผ่านเกณฑ์ครบทุกหัวข้อ'}
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {hasDefects ? 'แตะที่นี่เพื่อดูรายละเอียดว่าโดนหักข้อไหนบ้าง' : 'ทำผลงานได้ดีเยี่ยม'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400" />
-            </div>
-
-            {/* Group rewards mini cards */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/70 shadow-xs space-y-2">
-              <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider mb-2">
-                เงินรางวัลแยกตามกลุ่มงาน
-              </h4>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50">
-                  <span className="text-slate-600">1. กลุ่มงานจัดส่ง</span>
-                  <strong className={`font-bold ${
-                    groups.group1.reward < 0 ? 'text-rose-600' : groups.group1.reward > 0 ? 'text-emerald-700' : 'text-slate-400'
-                  }`}>
-                    {groups.group1.reward < 0 ? `-฿${Math.abs(groups.group1.reward).toLocaleString()}` : `฿${groups.group1.reward.toLocaleString()}`}
-                  </strong>
-                </div>
-                <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50">
-                  <span className="text-slate-600">2. กลุ่มงานบริการ</span>
-                  <strong className={`font-bold ${
-                    groups.group2.reward < 0 ? 'text-rose-600' : groups.group2.reward > 0 ? 'text-emerald-700' : 'text-slate-400'
-                  }`}>
-                    {groups.group2.reward < 0 ? `-฿${Math.abs(groups.group2.reward).toLocaleString()}` : `฿${groups.group2.reward.toLocaleString()}`}
-                  </strong>
-                </div>
-                <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50">
-                  <span className="text-slate-600">3. กลุ่มงานเอกสาร &amp; ผลิตภัณฑ์</span>
-                  <strong className={`font-bold ${
-                    groups.group3.reward < 0 ? 'text-rose-600' : groups.group3.reward > 0 ? 'text-emerald-700' : 'text-slate-400'
-                  }`}>
-                    {groups.group3.reward < 0 ? `-฿${Math.abs(groups.group3.reward).toLocaleString()}` : `฿${groups.group3.reward.toLocaleString()}`}
-                  </strong>
-                </div>
-                <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50">
-                  <span className="text-slate-600">4. กลุ่มงานภาพลักษณ์แบรนด์</span>
-                  <strong className={`font-bold ${
-                    groups.group4.reward < 0 ? 'text-rose-600' : groups.group4.reward > 0 ? 'text-emerald-700' : 'text-slate-400'
-                  }`}>
-                    {groups.group4.reward < 0 ? `-฿${Math.abs(groups.group4.reward).toLocaleString()}` : `฿${groups.group4.reward.toLocaleString()}`}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Print Slip Button */}
-            <button
-              onClick={() => onPrint(vehicle)}
-              className="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs"
-            >
-              <Printer className="w-4 h-4" />
-              <span>พิมพ์สลิปผลงาน (PDF)</span>
-            </button>
-
-          </div>
+          <DriverSummary
+            vehicle={vehicle}
+            allMonths={allMonths}
+            selectedMonthKey={selectedMonthKey}
+            isSelf={isSelfOnlyRole(currentUser)}
+            onShowFailed={() => setMobileTab('defects')}
+            onPrint={onPrint}
+          />
         )}
 
         {/* TAB 2: DEFECTS ONLY (จุดที่ตก) */}
@@ -641,22 +506,22 @@ export default function MobileVehicleView({
         <button
           onClick={() => setMobileTab('summary')}
           className={`flex flex-col items-center py-1 px-3 rounded-xl transition-colors ${
-            mobileTab === 'summary' ? 'text-sky-600 font-bold' : 'text-slate-400'
+            mobileTab === 'summary' ? 'text-sky-600 font-bold' : 'text-mut'
           }`}
         >
           <Coins className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">สรุปรางวัล</span>
+          <span className="text-xs">สรุปรางวัล</span>
         </button>
 
         {/* Tab 2: จุดที่ตก */}
         <button
           onClick={() => setMobileTab('defects')}
           className={`flex flex-col items-center py-1 px-3 rounded-xl transition-colors relative ${
-            mobileTab === 'defects' ? 'text-rose-600 font-bold' : 'text-slate-400'
+            mobileTab === 'defects' ? 'text-rose-600 font-bold' : 'text-mut'
           }`}
         >
           <AlertTriangle className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">จุดที่ตก</span>
+          <span className="text-xs">จุดที่ตก</span>
           {hasDefects && (
             <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-rose-500"></span>
           )}
@@ -666,23 +531,18 @@ export default function MobileVehicleView({
         <button
           onClick={() => setMobileTab('all_items')}
           className={`flex flex-col items-center py-1 px-3 rounded-xl transition-colors ${
-            mobileTab === 'all_items' ? 'text-sky-600 font-bold' : 'text-slate-400'
+            mobileTab === 'all_items' ? 'text-sky-600 font-bold' : 'text-mut'
           }`}
         >
           <Layers className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">เกณฑ์ทุกข้อ</span>
+          <span className="text-xs">เกณฑ์ทุกข้อ</span>
         </button>
 
-        {/* Tab 4: เปรียบเทียบสาขา / เดือน (ออฟฟิศ / ผู้บริหาร / แอดมิน) */}
-        {canCompare && (
-          <button
-            onClick={() => setMobileTab('executive')}
-            className={`flex flex-col items-center py-1 px-2.5 rounded-xl transition-colors ${
-              mobileTab === 'executive' ? 'text-slate-900 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <TrendingUp className="w-5 h-5 mb-0.5 text-sky-500" />
-            <span className="text-[10px]">เปรียบเทียบ</span>
+        {/* Tab 4: back to the main pages (management only; drivers have no other pages) */}
+        {isSupervisor && (
+          <button onClick={onGoHome} className="flex flex-col items-center py-1 px-3 rounded-xl text-mut">
+            <Home className="w-5 h-5 mb-0.5" />
+            <span className="text-xs">ภาพรวม</span>
           </button>
         )}
 
