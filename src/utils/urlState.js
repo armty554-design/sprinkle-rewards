@@ -3,15 +3,23 @@ import { isManagementRole, isSelfOnlyRole, canAccessTab } from './authHelpers.js
 import { normalizeMonthKey } from './monthStorage.js';
 
 export const VALID_TABS = [
+  'overview',
+  'compare',
+  'person',
   'single',
-  'vehicles',
-  'analytics',
   'kpi_board',
-  'executive',
+  'complaints',
   'audit',
   'excellence_annual',
-  'looker_scores',
 ];
+
+// Pages that were merged into others; links shared before the merge still open the page that replaced them
+const REPLACED_TABS = {
+  vehicles: 'person',
+  analytics: 'overview',
+  executive: 'overview',
+  looker_scores: 'person',
+};
 
 export const VALID_MOBILE_TABS = [
   'summary',
@@ -19,27 +27,58 @@ export const VALID_MOBILE_TABS = [
   'all_items',
   'executive',
   'exec_branches',
-  'exec_report',
   'more',
+  'compare',
+  'excellence',
+  'complaints',
   'audit',
 ];
 
-// Mobile pages that belong to the desktop "executive" tab
-export const EXECUTIVE_MOBILE_TABS = ['executive', 'exec_branches', 'exec_report', 'more'];
+// Mobile pages that belong to the "overview" tab
+const OVERVIEW_MOBILE_TABS = ['executive', 'exec_branches', 'more'];
+const MOBILE_PAGE_BY_TAB = {
+  compare: 'compare',
+  excellence_annual: 'excellence',
+  complaints: 'complaints',
+  audit: 'audit',
+};
 
 export const RESTRICTED_MOBILE_TABS = ['summary', 'defects', 'all_items'];
 
-export const VALID_EXEC_SUBTABS = ['branches', 'trend', 'head2head'];
-export const VALID_KPI_SUBTABS = ['overview', 'monthly'];
-export const VALID_SUBTABS = [...VALID_EXEC_SUBTABS, ...VALID_KPI_SUBTABS];
+const VALID_SUBTABS = ['overview', 'monthly'];
+
+/** The phone page shown for a tab; `mtab` picks the section when the tab has several. */
+export function getMobilePage(tab, mtab) {
+  if (MOBILE_PAGE_BY_TAB[tab]) return MOBILE_PAGE_BY_TAB[tab];
+  if (tab === 'single' || tab === 'person') return RESTRICTED_MOBILE_TABS.includes(mtab) ? mtab : 'summary';
+  return OVERVIEW_MOBILE_TABS.includes(mtab) ? mtab : 'executive';
+}
+
+export function getTabForMobilePage(mtab, user) {
+  if (OVERVIEW_MOBILE_TABS.includes(mtab)) return 'overview';
+  const tab = Object.keys(MOBILE_PAGE_BY_TAB).find((key) => MOBILE_PAGE_BY_TAB[key] === mtab);
+  return tab || (isManagementRole(user) ? 'person' : 'single');
+}
+
+const BRANCH_TABS = ['overview', 'compare', 'person', 'excellence_annual', 'kpi_board', 'complaints'];
+const CAR_TABS = ['single', 'person'];
+
+function parseMonthParam(raw) {
+  const month = raw ? normalizeMonthKey(raw) : '';
+  return /^25[0-9]{2}-[0-9]{2}$/.test(month) ? month : null;
+}
 
 const PATH_TAB_ALIASES = {
+  overview: 'overview',
+  compare: 'compare',
+  person: 'person',
   single: 'single',
   vehicles: 'vehicles',
   analytics: 'analytics',
   kpi: 'kpi_board',
   kpi_board: 'kpi_board',
   executive: 'executive',
+  complaints: 'complaints',
   audit: 'audit',
   excellence: 'excellence_annual',
   excellence_annual: 'excellence_annual',
@@ -92,12 +131,16 @@ export function parseUrlState(
 
   const rawTab = String(params.get('tab') || '').trim();
   const aliasTab = PATH_TAB_ALIASES[cleanPath] || null;
-  const candidateTab = rawTab || aliasTab || null;
+  const requestedTab = rawTab || aliasTab || null;
+  const wasMonthComparison = requestedTab === 'executive' && ['trend', 'head2head'].includes(params.get('subtab'));
+  const candidateTab = wasMonthComparison ? 'compare' : REPLACED_TABS[requestedTab] || requestedTab;
   const tab = candidateTab && VALID_TABS.includes(candidateTab) ? candidateTab : null;
 
-  const rawMonth = String(params.get('month') || '').trim();
-  const normMonth = rawMonth ? normalizeMonthKey(rawMonth) : '';
-  const month = /^25[0-9]{2}-[0-9]{2}$/.test(normMonth) ? normMonth : null;
+  const month = parseMonthParam(String(params.get('month') || '').trim());
+
+  // Compare page: the month compared against, and whether one person or a branch is compared
+  const from = parseMonthParam(String(params.get('from') || '').trim());
+  const by = params.get('by') === 'person' ? 'person' : null;
 
   const rawCar = String(params.get('car') || '').trim();
   const car = rawCar || null;
@@ -113,7 +156,7 @@ export function parseUrlState(
   const mtab = VALID_MOBILE_TABS.includes(rawMtab) ? rawMtab : null;
 
   const hasParams = Boolean(
-    tab || month || car || branch || subtab || mtab
+    tab || month || car || branch || subtab || mtab || from || by
   );
 
   return {
@@ -123,6 +166,8 @@ export function parseUrlState(
     branch,
     subtab,
     mtab,
+    from,
+    by,
     hasParams,
   };
 }
@@ -148,7 +193,7 @@ export function sanitizeUrlStateForUser(
       month: validMonth,
       car: safeInput.car || null,
       branch: safeInput.branch || null,
-      subtab: safeInput.subtab || 'branches',
+      subtab: safeInput.subtab || null,
       mtab: safeInput.mtab || 'summary',
     };
   }
@@ -183,7 +228,7 @@ export function sanitizeUrlStateForUser(
     };
   }
 
-  // Management roles (admin / supervisor / office)
+  // Management roles (admin / executive / supervisor / office)
   const safeTab =
     safeInput.tab && canAccessTab(user, safeInput.tab) ? safeInput.tab : 'single';
 
@@ -201,23 +246,19 @@ export function sanitizeUrlStateForUser(
     }
   }
 
-  // Derive mobile tab coherently if coming from a desktop executive/audit link
-  let safeMtab = 'summary';
-  if (safeTab === 'executive') {
-    safeMtab = EXECUTIVE_MOBILE_TABS.includes(safeInput.mtab) ? safeInput.mtab : 'executive';
-  } else if (safeTab === 'audit') {
-    safeMtab = 'audit';
-  } else if (safeInput.mtab && VALID_MOBILE_TABS.includes(safeInput.mtab)) {
-    safeMtab = safeInput.mtab;
-  }
-
   return {
     tab: safeTab,
     month: validMonth,
     car: resolvedCar,
     branch: safeInput.branch || null,
-    subtab: safeInput.subtab || 'branches',
-    mtab: safeMtab,
+    subtab: safeInput.subtab || null,
+    mtab: getMobilePage(safeTab, safeInput.mtab),
+    from:
+      safeInput.from &&
+      (availableMonthKeys.length === 0 || availableMonthKeys.includes(safeInput.from))
+        ? safeInput.from
+        : null,
+    by: safeInput.by === 'person' ? 'person' : null,
   };
 }
 
@@ -241,55 +282,37 @@ export function buildCanonicalUrl(
     params.set('month', state.month);
   }
 
-  if (effectiveTab === 'single' && state.car) {
+  const isPersonCompare = effectiveTab === 'compare' && state.by === 'person';
+  if ((CAR_TABS.includes(effectiveTab) || isPersonCompare) && state.car) {
     params.set('car', state.car);
   }
 
   if (canManage) {
     if (
-      (effectiveTab === 'analytics' ||
-        effectiveTab === 'kpi_board' ||
-        effectiveTab === 'vehicles' ||
-        effectiveTab === 'executive') &&
+      BRANCH_TABS.includes(effectiveTab) &&
       state.branch &&
       String(state.branch).toLowerCase() !== 'all'
     ) {
       params.set('branch', state.branch);
     }
 
-    if (
-      effectiveTab === 'executive' &&
-      state.subtab &&
-      VALID_EXEC_SUBTABS.includes(state.subtab) &&
-      state.subtab !== 'branches'
-    ) {
-      params.set('subtab', state.subtab);
+    if (effectiveTab === 'compare') {
+      if (state.from) params.set('from', state.from);
+      if (isPersonCompare) params.set('by', 'person');
     }
 
     if (
       effectiveTab === 'kpi_board' &&
       state.subtab &&
-      VALID_KPI_SUBTABS.includes(state.subtab) &&
+      VALID_SUBTABS.includes(state.subtab) &&
       state.subtab !== 'overview'
     ) {
       params.set('subtab', state.subtab);
     }
   }
 
-  if (
-    state.mtab &&
-    state.mtab !== 'summary' &&
-    effectiveTab === 'single' &&
-    (canManage ? VALID_MOBILE_TABS.includes(state.mtab) : RESTRICTED_MOBILE_TABS.includes(state.mtab))
-  ) {
-    params.set('mtab', state.mtab);
-  }
-
-  if (
-    effectiveTab === 'executive' &&
-    state.mtab !== 'executive' &&
-    EXECUTIVE_MOBILE_TABS.includes(state.mtab)
-  ) {
+  // Only sections that differ from the tab's own first page need to be in the link
+  if (state.mtab && getMobilePage(effectiveTab, state.mtab) === state.mtab && state.mtab !== getMobilePage(effectiveTab)) {
     params.set('mtab', state.mtab);
   }
 

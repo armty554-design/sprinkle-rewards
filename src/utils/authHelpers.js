@@ -1,20 +1,52 @@
 // Centralized authentication, role-resolution, and RBAC isolation helpers
 import { isDeleteAuthorizedEmpId } from './userManagement.js';
 
-export const AUTH_SESSION_VERSION = 2;
+export const AUTH_SESSION_VERSION = 3;
 
-export const ALLOWED_MANAGEMENT_TABS = [
+const DASHBOARD_TABS = [
+  'overview',
+  'compare',
+  'person',
   'single',
-  'vehicles',
-  'analytics',
   'kpi_board',
-  'executive',
-  'audit',
+  'complaints',
   'excellence_annual',
-  'looker_scores',
 ];
 
-export const RESTRICTED_SELF_TABS = ['single'];
+const SELF_ONLY_ACCESS = { label: 'พี่สปริงเคิล', tabs: ['single'], permissions: [], homeTab: 'single' };
+const OFFICE_ACCESS = {
+  label: 'ออฟฟิศ',
+  tabs: [...DASHBOARD_TABS, 'audit'],
+  permissions: ['syncData', 'uploadData'],
+  homeTab: 'overview',
+};
+
+// Single source of truth for what each role can open and do. Buttons are hidden (not disabled) when a
+// role lacks the tab or permission, so change access here rather than in individual components.
+//   syncData = refresh from Google Sheet, uploadData = import a month/branch file,
+//   manageData = delete/reset stored months, approveUsers = approve office registrations
+const ROLE_ACCESS = {
+  admin: {
+    label: 'แอดมิน',
+    tabs: [...DASHBOARD_TABS, 'audit'],
+    permissions: ['syncData', 'uploadData', 'manageData', 'approveUsers'],
+    homeTab: 'overview',
+  },
+  executive: {
+    label: 'ผู้บริหาร',
+    tabs: DASHBOARD_TABS,
+    permissions: ['syncData'],
+    homeTab: 'overview',
+  },
+  office: OFFICE_ACCESS,
+  supervisor: OFFICE_ACCESS,
+  contractor: SELF_ONLY_ACCESS,
+  driver: SELF_ONLY_ACCESS,
+};
+
+function getRoleAccess(user) {
+  return (user && Object.hasOwn(ROLE_ACCESS, user.role) && ROLE_ACCESS[user.role]) || SELF_ONLY_ACCESS;
+}
 
 // SHA-256 hex digest of default admin passphrase (override in production with VITE_ADMIN_PASSWORD_HASH)
 const DEFAULT_ADMIN_PASSWORD_HASH =
@@ -27,13 +59,27 @@ export function isSelfOnlyRole(user) {
 export function isManagementRole(user) {
   return (
     user?.role === 'admin' ||
+    user?.role === 'executive' ||
     user?.role === 'supervisor' ||
     user?.role === 'office'
   );
 }
 
 export function getAllowedTabs(user) {
-  return isManagementRole(user) ? ALLOWED_MANAGEMENT_TABS : RESTRICTED_SELF_TABS;
+  return getRoleAccess(user).tabs;
+}
+
+export function hasPermission(user, permission) {
+  return getRoleAccess(user).permissions.includes(permission);
+}
+
+export function getAccessLabel(user) {
+  return getRoleAccess(user).label;
+}
+
+/** First page after login. */
+export function getHomeTab(user) {
+  return getRoleAccess(user).homeTab;
 }
 
 export function canAccessTab(user, tabKey) {
@@ -47,6 +93,7 @@ export function isValidSessionUser(user) {
   if (!empId) return false;
   return (
     user.role === 'admin' ||
+    user.role === 'executive' ||
     user.role === 'supervisor' ||
     user.role === 'office' ||
     user.role === 'contractor' ||
@@ -246,7 +293,7 @@ export function resolveLoginCredential({
         return {
           status: 'ok',
           user: {
-            role: 'office',
+            role: registered.role === 'executive' ? 'executive' : 'office',
             empId: registered.empId,
             name: registered.fullName,
             title: `${registered.position || 'เจ้าหน้าที่จัดการ'} (${registered.branch || 'สนญ.'})`,
@@ -285,6 +332,7 @@ export function resolveLoginCredential({
         empId: query,
         name: isLogistics ? sup.general.supervisorLogisticsName : sup.general.supervisorAdminName,
         title: isLogistics ? 'หัวหน้าโลจิสติกส์' : 'หัวหน้าธุรการ',
+        branch: sup.general.branch || '',
         sessionVersion: AUTH_SESSION_VERSION,
       },
     };

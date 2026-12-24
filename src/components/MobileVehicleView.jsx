@@ -18,11 +18,15 @@ import {
   Printer,
   ShieldCheck,
   Trash2,
-  TrendingUp,
+  ArrowUpDown,
+  MessageSquareWarning,
+  RotateCw,
+  Trophy,
   Truck,
+  Upload,
   User,
 } from 'lucide-react';
-import { isManagementRole } from '../utils/authHelpers';
+import { canAccessTab, isManagementRole } from '../utils/authHelpers';
 import { RESTRICTED_MOBILE_TABS } from '../utils/urlState';
 import { describeMonth } from '../utils/mobileInsights';
 import { useRecentMonths } from '../hooks/useRecentMonths';
@@ -30,7 +34,6 @@ import { useTextSize } from '../hooks/useTextSize';
 import { DriverFixes, DriverReward } from './mobile/DriverPages';
 import { CARD } from './mobile/ui';
 
-const ExecutiveComparisonView = lazy(() => import('./ExecutiveComparisonView'));
 const BranchSubmissionAuditView = lazy(() => import('./BranchSubmissionAuditView'));
 const ExecutiveOverview = lazy(() =>
   import('./mobile/ExecutivePages').then((m) => ({ default: m.ExecutiveOverview }))
@@ -46,12 +49,17 @@ const VEHICLE_TABS = [
 ];
 
 const PAGE_TITLES = {
-  executive: 'ภาพรวมทั้งบริษัท',
+  executive: 'ภาพรวม',
   exec_branches: 'เทียบสาขา',
-  exec_report: 'รายงานละเอียด',
+  compare: 'เปรียบเทียบ',
+  excellence: 'ยอดเยี่ยมประจำปี',
+  complaints: 'ข้อร้องเรียน',
   audit: 'ตรวจบันทึกข้อมูล',
   more: 'เพิ่มเติม',
 };
+
+// Pages shared with the desktop dashboard; each has its own month field
+const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints'];
 
 const LOADING = <div className="py-12 text-center text-[#51647A]">กำลังโหลดข้อมูล...</div>;
 
@@ -109,12 +117,14 @@ export default function MobileVehicleView({
   onChangeTab,
   onCopyLink,
   linkCopied = false,
-  execSubTab,
-  onSelectExecSubTab,
-  trendBranchFilter,
-  onSelectTrendBranch,
+  onSync,
+  isSyncing = false,
+  dashboardPage,
+  branches = [],
+  selectedBranch = 'all',
+  onSelectBranch,
 }) {
-  const [internalMobileTab, setInternalMobileTab] = useState('summary'); // 'summary', 'defects', 'all_items', 'executive', 'audit'
+  const [internalMobileTab, setInternalMobileTab] = useState('summary'); // one of VALID_MOBILE_TABS
   const [expandedGroup, setExpandedGroup] = useState('g1');
 
   const isSupervisor = isManagementRole(currentUser);
@@ -227,7 +237,8 @@ export default function MobileVehicleView({
   const { general, groups } = vehicle;
   const isVehiclePage = RESTRICTED_MOBILE_TABS.includes(mobileTab);
   // The detailed desktop reports have their own dense layout, so the reading size does not apply to them
-  const isReportPage = mobileTab === 'exec_report' || mobileTab === 'audit';
+  const isReportPage = mobileTab === 'audit';
+  const isDashboardPage = DASHBOARD_PAGES.includes(mobileTab);
 
   const groupList = [
     { key: 'g1', group: groups.group1, title: '1. งานจัดส่ง', score: groups.group1.score },
@@ -241,7 +252,7 @@ export default function MobileVehicleView({
         { key: 'executive', label: 'ภาพรวม', icon: Home, active: mobileTab === 'executive' },
         { key: 'exec_branches', label: 'สาขา', icon: BarChart3, active: mobileTab === 'exec_branches' },
         { key: 'summary', label: 'รายคัน', icon: Truck, active: isVehiclePage },
-        { key: 'more', label: 'เพิ่มเติม', icon: Menu, active: mobileTab === 'more' || isReportPage, badge: pendingUsersCount > 0 },
+        { key: 'more', label: 'เพิ่มเติม', icon: Menu, active: mobileTab === 'more' || isReportPage || isDashboardPage, badge: pendingUsersCount > 0 },
       ]
     : VEHICLE_TABS.map((t) => ({ ...t, active: t.key === mobileTab }));
 
@@ -271,7 +282,7 @@ export default function MobileVehicleView({
               : `${currentUser?.name || ''}`}
           </div>
         </div>
-        <div className="relative shrink-0">
+        <div className={`relative shrink-0 ${isDashboardPage ? 'hidden' : ''}`}>
           <select
             aria-label="เลือกเดือน"
             value={selectedMonthKey}
@@ -419,6 +430,9 @@ export default function MobileVehicleView({
             <ExecutiveOverview
               vehicles={currentMonthData?.vehicles}
               recentMonths={recentMonths}
+              branches={branches}
+              selectedBranch={selectedBranch}
+              onSelectBranch={onSelectBranch}
               onShowBranches={() => setMobileTab('exec_branches')}
             />
           </Suspense>
@@ -433,17 +447,27 @@ export default function MobileVehicleView({
         {mobileTab === 'more' && (
           <div className="space-y-5">
             <div className={`${CARD} overflow-hidden`}>
-              <MenuButton icon={TrendingUp} label="รายงานเปรียบเทียบละเอียด" onClick={() => setMobileTab('exec_report')} />
-              <MenuButton icon={ClipboardCheck} label="ตรวจบันทึกข้อมูล" onClick={() => setMobileTab('audit')} />
+              <MenuButton icon={ArrowUpDown} label="เปรียบเทียบ 2 เดือน" onClick={() => setMobileTab('compare')} />
+              <MenuButton icon={Trophy} label="ยอดเยี่ยมประจำปี" onClick={() => setMobileTab('excellence')} />
+              <MenuButton icon={MessageSquareWarning} label="ข้อร้องเรียน" onClick={() => setMobileTab('complaints')} />
+              {canAccessTab(currentUser, 'audit') && (
+                <MenuButton icon={ClipboardCheck} label="ตรวจบันทึกข้อมูล" onClick={() => setMobileTab('audit')} />
+              )}
+              {onSync && (
+                <MenuButton icon={RotateCw} label={isSyncing ? 'กำลังซิงค์ข้อมูล' : 'ซิงค์จาก Google Sheet'} onClick={() => !isSyncing && onSync()} />
+              )}
+              {onOpenUploadModal && <MenuButton icon={Upload} label="เพิ่มเดือน" onClick={onOpenUploadModal} />}
               {onOpenDataManager && <MenuButton icon={Database} label="จัดการข้อมูลและสาขา" onClick={onOpenDataManager} />}
-              <MenuButton icon={ShieldCheck} label="อนุมัติพนักงานออฟฟิศ" onClick={onOpenApprovalModal} badge={pendingUsersCount} />
+              {onOpenApprovalModal && (
+                <MenuButton icon={ShieldCheck} label="อนุมัติพนักงานออฟฟิศ" onClick={onOpenApprovalModal} badge={pendingUsersCount} />
+              )}
               {onOpenDeleteData && <MenuButton icon={Trash2} label="ลบข้อมูล (เดือน / สาขา)" onClick={onOpenDeleteData} />}
             </div>
             {accountButtons}
           </div>
         )}
 
-        {isReportPage && (
+        {(isReportPage || isDashboardPage) && (
           <button
             type="button"
             onClick={() => setMobileTab('more')}
@@ -454,27 +478,7 @@ export default function MobileVehicleView({
           </button>
         )}
 
-        {mobileTab === 'exec_report' && currentMonthData && (
-          <Suspense fallback={LOADING}>
-              <ExecutiveComparisonView
-                data={currentMonthData}
-                allMonthsList={allMonths}
-                selectedMonthKey={selectedMonthKey}
-                onSelectMonth={onSelectMonth}
-                currentUser={currentUser}
-                onOpenUploadModal={onOpenUploadModal}
-                onOpenDataManager={onOpenDataManager}
-                subTab={execSubTab}
-                onSelectSubTab={onSelectExecSubTab}
-                trendBranchFilter={trendBranchFilter}
-                onSelectTrendBranch={onSelectTrendBranch}
-                onSelectVehicle={(v) => {
-                  if (typeof onSelectVehicle === 'function') onSelectVehicle(v);
-                  setMobileTab('defects');
-                }}
-              />
-          </Suspense>
-        )}
+        {isDashboardPage && dashboardPage}
 
         {mobileTab === 'audit' && currentMonthData && (
           <Suspense fallback={LOADING}>

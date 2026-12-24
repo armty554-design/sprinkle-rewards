@@ -25,6 +25,7 @@ import {
 import { getOperationalBranches, getBranchOfficeStaff } from '../data/officeStaffData';
 import { formatThaiMonthLabel } from '../utils/monthStorage';
 import { getCachedParsedMonth } from '../utils/parser';
+import { hasPermission } from '../utils/authHelpers';
 
 // Local cache for historical month branch summaries built from shared parsed cache
 const monthBranchMapCache = new Map();
@@ -346,7 +347,7 @@ export default function BranchSubmissionAuditView({
             </button>
 
             {/* Upload Button */}
-            {(currentUser?.role === 'admin' || currentUser?.role === 'supervisor' || currentUser?.role === 'office') && (
+            {hasPermission(currentUser, 'uploadData') && (
               <button
                 onClick={onOpenUploadModal}
                 className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"

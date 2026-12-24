@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { filterByBranch } from '../../utils/dashboardData';
 import { CARD, MonthBars, Row, Section } from './ui';
 import {
   formatBaht,
@@ -105,9 +106,34 @@ function NoData() {
   return <div className={`${CARD} p-8 text-center`}>ยังไม่มีข้อมูลของเดือนนี้</div>;
 }
 
-export function ExecutiveOverview({ vehicles, recentMonths, onShowBranches }) {
+export function ExecutiveOverview({
+  vehicles: allVehicles,
+  recentMonths: allRecentMonths,
+  branches,
+  selectedBranch,
+  onSelectBranch,
+  onShowBranches,
+}) {
+  const isAll = selectedBranch === 'all';
+  const vehicles = filterByBranch(allVehicles, selectedBranch);
+  const recentMonths = allRecentMonths.map((m) => ({ ...m, vehicles: m.vehicles && filterByBranch(m.vehicles, selectedBranch) }));
   const company = summarizeFleet(vehicles);
-  if (!company) return <NoData />;
+  const branchField = (
+    <label className="block">
+      <span className="text-[15px] text-[#51647A]">สาขา</span>
+      <select
+        value={selectedBranch}
+        onChange={(e) => onSelectBranch(e.target.value)}
+        className="w-full min-h-[48px] px-3 rounded-[14px] border border-[#DCE4EC] bg-white font-medium"
+      >
+        <option value="all">ทุกสาขา</option>
+        {branches.map((branch) => (
+          <option key={branch} value={branch}>{branch}</option>
+        ))}
+      </select>
+    </label>
+  );
+  if (!company) return <div className="space-y-5">{branchField}<NoData /></div>;
   const previousVehicles = getPreviousVehicles(recentMonths);
   const before = summarizeFleet(previousVehicles);
   const trend = recentMonths.map((m, i) => ({
@@ -118,6 +144,7 @@ export function ExecutiveOverview({ vehicles, recentMonths, onShowBranches }) {
 
   return (
     <div className="space-y-5">
+      {branchField}
       <section className="bg-[#0B5CAD] text-white rounded-3xl p-5 space-y-4">
         <div>
           <div className="text-[17px]">รถที่ผ่านเกณฑ์</div>
@@ -144,7 +171,7 @@ export function ExecutiveOverview({ vehicles, recentMonths, onShowBranches }) {
         />
       </div>
 
-      <Section title="3 สาขาที่ผ่านเกณฑ์น้อยที่สุด">
+      {isAll && <Section title="3 สาขาที่ผ่านเกณฑ์น้อยที่สุด">
         <div className={`${CARD} overflow-hidden`}>
           <BranchRows vehicles={vehicles} previousVehicles={previousVehicles} metric={METRICS.pass} limit={3} />
           <button
@@ -155,7 +182,7 @@ export function ExecutiveOverview({ vehicles, recentMonths, onShowBranches }) {
             ดูครบทุกสาขา <ChevronRight className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
-      </Section>
+      </Section>}
 
       <Section title="ปัญหาที่พบมากที่สุด">
         <div className={CARD}>

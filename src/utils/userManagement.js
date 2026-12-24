@@ -16,6 +16,19 @@ export function canUserDeleteData(user) {
   return isDeleteAuthorizedEmpId(user.empId) || user.canDelete === true;
 }
 
+const EXECUTIVE_POSITIONS = new Set([
+  'กรรมการบริหาร',
+  'ผู้ช่วยกรรมการบริหาร',
+  'ผู้อำนวยการฝ่ายบริการจัดส่ง',
+  'รองผู้อำนวยการฝ่ายบริการจัดส่ง',
+  'ผู้ช่วยผู้อำนวยการฝ่ายบริการจัดส่ง',
+  'ผู้จัดการเขต',
+]);
+
+function resolveStaffRole(position) {
+  return EXECUTIVE_POSITIONS.has(String(position || '').trim()) ? 'executive' : 'office';
+}
+
 // Pre-approved office staff list from official IMPORTRANGE roster
 const DEFAULT_OFFICE_USERS = OFFICE_STAFF_LIST.map(staff => ({
   id: 'office_' + staff.empId,
@@ -24,7 +37,7 @@ const DEFAULT_OFFICE_USERS = OFFICE_STAFF_LIST.map(staff => ({
   position: staff.position,
   branch: staff.branch,
   zone: staff.zone,
-  role: 'office',
+  role: resolveStaffRole(staff.position),
   canUpload: true,
   canDelete: staff.canDelete === true || isDeleteAuthorizedEmpId(staff.empId),
   status: 'approved',
@@ -51,7 +64,14 @@ export function getRegisteredUsers() {
     const customEmpIds = new Set(validCustom.map(u => u.empId.toLowerCase()));
     const remainingDefaults = DEFAULT_OFFICE_USERS.filter(u => !customEmpIds.has(u.empId.toLowerCase()));
     
-    return [...validCustom, ...remainingDefaults];
+    // Executive access comes only from the official roster, never from a self-typed registration position.
+    // Resolved on read because older browsers have roster entries saved with the previous 'office' role.
+    const customWithRole = validCustom.map(u => ({
+      ...u,
+      role: resolveStaffRole(findOfficeStaffByEmpId(u.empId)?.position)
+    }));
+
+    return [...customWithRole, ...remainingDefaults];
   } catch (err) {
     console.error('Failed to get registered users:', err);
     return DEFAULT_OFFICE_USERS;

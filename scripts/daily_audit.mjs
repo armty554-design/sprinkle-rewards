@@ -128,8 +128,8 @@ function runSourceSecurityChecks() {
 
   // 2.3 CSV Formula Injection guard
   const parserCode = fs.readFileSync(path.join(ROOT, 'src/utils/parser.js'), 'utf8');
-  const lookerViewCode = fs.readFileSync(path.join(ROOT, 'src/components/LookerScoresView.jsx'), 'utf8');
-  const hasCsvGuard = parserCode.includes('export function sanitizeCsvCell') && lookerViewCode.includes('sanitizeCsvCell(');
+  const exportCode = fs.readFileSync(path.join(ROOT, 'src/utils/exportCsv.js'), 'utf8');
+  const hasCsvGuard = parserCode.includes('export function sanitizeCsvCell') && exportCode.includes('sanitizeCsvCell(');
   recordCheck(
     'ความปลอดภัยการส่งออกไฟล์',
     'ป้องกัน CSV Formula Injection',
@@ -152,7 +152,7 @@ function runSourceSecurityChecks() {
 // ---------------------------------------------------------------------------
 function runRedundancyChecks() {
   const appCode = fs.readFileSync(path.join(ROOT, 'src/App.jsx'), 'utf8');
-  const execCode = fs.readFileSync(path.join(ROOT, 'src/components/ExecutiveComparisonView.jsx'), 'utf8');
+  const overviewCode = fs.readFileSync(path.join(ROOT, 'src/components/dashboard/OverviewView.jsx'), 'utf8');
   const kpiHelperCode = fs.readFileSync(path.join(ROOT, 'src/utils/kpiBoardHelpers.js'), 'utf8');
   const auditViewCode = fs.readFileSync(path.join(ROOT, 'src/components/BranchSubmissionAuditView.jsx'), 'utf8');
   const monthStorageCode = fs.readFileSync(path.join(ROOT, 'src/utils/monthStorage.js'), 'utf8');
@@ -160,17 +160,16 @@ function runRedundancyChecks() {
   // 3.1 Centralized CSV parse cache across views
   const usesSharedCache =
     appCode.includes('getCachedParsedMonth') &&
-    execCode.includes('getCachedParsedMonth') &&
+    overviewCode.includes('getCachedParsedMonth') &&
     kpiHelperCode.includes('getCachedParsedMonth') &&
-    auditViewCode.includes('getCachedParsedMonth') &&
-    !execCode.includes('const parsedMonthsCache = new Map()');
+    auditViewCode.includes('getCachedParsedMonth');
 
   recordCheck(
     'ลดการทำงานซ้ำซ้อน',
     'ใช้ Shared CSV Parse Cache ร่วมกันทุกหน้า',
     usesSharedCache ? 'PASS' : 'FAIL',
     usesSharedCache
-      ? 'App, ผู้บริหาร, KPI Board และตรวจข้อมูล ใช้ getCachedParsedMonth ร่วมกันแล้ว'
+      ? 'App, ภาพรวม, KPI Board และตรวจข้อมูล ใช้ getCachedParsedMonth ร่วมกันแล้ว'
       : 'พบการแยก Cache หรือสั่ง parseCSVData ซ้ำซ้อน'
   );
 

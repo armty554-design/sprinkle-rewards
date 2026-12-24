@@ -21,10 +21,11 @@ export default function SingleVehicleView({
   onPrint,
   currentMonthLabel,
   isSelfOnly = false,
-  currentUserEmpId = ''
+  currentUserEmpId = '',
+  branchFilter,
+  onBranchFilterChange
 }) {
   const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState('all');
   const [zoneFilter, setZoneFilter] = useState('all');
   const [groupFilter, setGroupFilter] = useState('all');
   const [filterDefectsOnly, setFilterDefectsOnly] = useState(false);
@@ -187,7 +188,7 @@ export default function SingleVehicleView({
             {branches.length > 1 && (
               <select
                 value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
+                onChange={(e) => onBranchFilterChange(e.target.value)}
                 className="w-full py-1.5 px-2.5 text-xs rounded-xl border border-sky-200 bg-sky-50/80 font-bold text-sky-900 cursor-pointer"
               >
                 <option value="all">ทุกสาขา ({branches.length} สาขา)</option>
