@@ -2,7 +2,9 @@
 import { getAccessLabel } from './authHelpers.js';
 
 // Web app address (https://script.google.com/macros/s/.../exec). Empty = nothing is recorded.
-const LOGIN_LOG_URL = import.meta.env.VITE_LOGIN_LOG_URL || '';
+const LOGIN_LOG_URL =
+  import.meta.env.VITE_LOGIN_LOG_URL ||
+  'https://script.google.com/macros/s/AKfycbwftzvXVmZztpDLQApE14XIUmUCnfPu0X-2tBJSDtxn9iJc92-I1GWGz46CmqcHem_6Iw/exec';
 const LAST_SENT_KEY = 'sprinkle_login_log_sent';
 
 export const isLoginLogReady = Boolean(LOGIN_LOG_URL);
