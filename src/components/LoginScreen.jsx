@@ -512,7 +512,7 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
       {/* Footer */}
       <div className="mt-6 text-center">
         <p className="text-[11px] text-slate-400">
-          บริษัท สปริงเคิล คอมมูนิเคชั่นส์ จำกัด • แผนกโลจิสติกส์
+          เอ็มวอเตอร์ จำกัด ฝ่ายบริการจัดส่ง
         </p>
       </div>
 
