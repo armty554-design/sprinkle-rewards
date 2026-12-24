@@ -50,7 +50,7 @@ function getRoleAccess(user) {
 
 // SHA-256 hex digest of default admin passphrase (override in production with VITE_ADMIN_PASSWORD_HASH)
 const DEFAULT_ADMIN_PASSWORD_HASH =
-  '2cbc09d9dece0f2698535fe39d011ae97bf93bba999d4c8af8935431dd35a3f7';
+  'e37a0b593f5bbf42b453df1e29abf564fac063f9bb7baa2f2f4ed534d2b41641';
 
 export function isSelfOnlyRole(user) {
   return user?.role === 'contractor' || user?.role === 'driver';
