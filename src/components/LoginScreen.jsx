@@ -16,7 +16,8 @@ import {
   registerOfficeUser, 
   findRegisteredUser, 
   isStrictModeEnabled,
-  OFFICE_BRANCH_LIST
+  OFFICE_BRANCH_LIST,
+  OFFICE_POSITION_LIST
 } from '../utils/userManagement';
 import { getCachedParsedMonth } from '../utils/parser';
 import {
@@ -156,7 +157,7 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
       return;
     }
     if (!regPosition.trim()) {
-      setError('กรุณาระบุตำแหน่ง');
+      setError('กรุณาเลือกตำแหน่ง');
       return;
     }
     if (!regBranch.trim()) {
@@ -393,14 +394,18 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
                 </label>
                 <div className="relative">
                   <Briefcase className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="ระบุตำแหน่งงาน"
+                  <select
+                    aria-label="ตำแหน่ง"
                     value={regPosition}
                     onChange={(e) => setRegPosition(e.target.value)}
-                    className="w-full pl-8 pr-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-hidden focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full pl-8 pr-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white cursor-pointer focus:outline-hidden focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
                     required
-                  />
+                  >
+                    <option value="" disabled>เลือกตำแหน่ง</option>
+                    {OFFICE_POSITION_LIST.map((position) => (
+                      <option key={position} value={position}>{position}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

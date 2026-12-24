@@ -1120,6 +1120,16 @@ export function findOfficeStaffByEmpId(query) {
   return OFFICE_STAFF_LIST.find(u => u.empId.toLowerCase() === q) || null;
 }
 
+const staffCountByPosition = OFFICE_STAFF_LIST.reduce(
+  (counts, { position }) => counts.set(position, (counts.get(position) || 0) + 1),
+  new Map()
+);
+
+/** Positions held in the roster, the most common first. */
+export const OFFICE_POSITION_LIST = [...staffCountByPosition.keys()].sort(
+  (a, b) => staffCountByPosition.get(b) - staffCountByPosition.get(a) || a.localeCompare(b, 'th')
+);
+
 export const OFFICE_BRANCH_LIST = [
   'บางพลี',
   'สุขุมวิท 50',

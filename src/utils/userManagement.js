@@ -1,5 +1,5 @@
 // Office staff & Management registration & Admin approval management utility
-import { OFFICE_STAFF_LIST, findOfficeStaffByEmpId, OFFICE_BRANCH_LIST } from '../data/officeStaffData';
+import { OFFICE_STAFF_LIST, findOfficeStaffByEmpId, OFFICE_BRANCH_LIST, OFFICE_POSITION_LIST } from '../data/officeStaffData';
 import { normalizeBranchName } from './parser.js';
 
 const STORAGE_USERS_KEY = 'sprinkle_registered_users';
@@ -78,7 +78,7 @@ export function getRegisteredUsers() {
   }
 }
 
-export { findOfficeStaffByEmpId, OFFICE_BRANCH_LIST };
+export { findOfficeStaffByEmpId, OFFICE_BRANCH_LIST, OFFICE_POSITION_LIST };
 
 export function saveRegisteredUsers(users) {
   try {
