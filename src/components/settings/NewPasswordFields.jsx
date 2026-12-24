@@ -1,7 +1,7 @@
 import React from 'react';
 import { TextField } from '../dashboard/ui';
 
-const MIN_LENGTH = 12;
+const MIN_LENGTH = 6;
 
 /** Same checks as the server, so most mistakes are caught before sending. */
 export function getPasswordProblem({ password, repeated }) {

@@ -30,7 +30,7 @@ const CHANGES = { name: 'ประวัติการตั้งค่า', h
 
 const MAX_ROWS_RETURNED = 2000;
 const MAX_PENDING = 300;
-const MIN_PASSWORD_LENGTH = 12;
+const MIN_PASSWORD_LENGTH = 6;
 const SESSION_DAYS = 7;
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_SECONDS = 300;
