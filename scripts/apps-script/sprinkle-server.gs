@@ -6,7 +6,7 @@
  */
 
 // SHA-256 of the shared "admin" password. It only opens the first-time setup, and stops working once an admin exists.
-const SETUP_PASSWORD_SHA256 = 'e37a0b593f5bbf42b453df1e29abf564fac063f9bb7baa2f2f4ed534d2b41641';
+const SETUP_PASSWORD_SHA256 = '9cf2d1aae79b5cc5c0c52621f86c7bb6c9353830b89e536b08aff50151927ef5';
 
 const PERMISSIONS = {
   uploadData: 'เพิ่มข้อมูล',
