@@ -37,7 +37,7 @@ export default function Navbar({
     ? `สาขา ${selectedBranch}`
     : (branches.length > 3 
         ? `ครบทั้ง ${branches.length} สาขาปฏิบัติการ` 
-        : (branches.length > 0 ? `สาขา ${branches.join(', ')}` : `สาขา ${meta?.branch || 'รามอินทรา'}`));
+        : (branches.length > 0 ? `สาขา ${branches.join(', ')}` : (allMonths.length === 0 ? 'ยังไม่มีข้อมูล' : `สาขา ${meta?.branch || 'รามอินทรา'}`)));
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 no-print shadow-xs">
@@ -76,11 +76,15 @@ export default function Navbar({
                   onChange={(e) => onSelectMonth(e.target.value)}
                   className="pl-8 pr-7 py-1.5 text-xs font-bold bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200 transition-colors cursor-pointer appearance-none focus:outline-hidden focus:ring-2 focus:ring-sky-500/20"
                 >
-                  {allMonths.map((m, idx) => (
-                    <option key={m.key} value={m.key}>
-                      {m.label} {idx === 0 ? '(ล่าสุด)' : ''}
-                    </option>
-                  ))}
+                  {allMonths.length === 0 ? (
+                    <option value="">ไม่มีข้อมูลเดือน</option>
+                  ) : (
+                    allMonths.map((m, idx) => (
+                      <option key={m.key} value={m.key}>
+                        {m.label} {idx === 0 ? '(ล่าสุด)' : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 pointer-events-none" />
               </div>

@@ -17,9 +17,10 @@ import {
   clearAndResetToLookerMonths,
   getSelectedMonthKey, 
   setSelectedMonthKey,
-  initStorage
+  initStorage,
+  syncMultiBranchMonthFromSheets
 } from './utils/monthStorage';
-import { getPendingUsersCount } from './utils/userManagement';
+import { getPendingUsersCount, canUserDeleteData } from './utils/userManagement';
 import {
   isSelfOnlyRole,
   isManagementRole,
@@ -45,7 +46,8 @@ import {
   ChevronDown,
   ArrowLeft,
   Link2,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 
 // Lazy-loaded management views & modals (keeps LoginScreen and driver mobile view fast and lightweight)
@@ -106,8 +108,8 @@ export default function App() {
     }
     const k = getSelectedMonthKey();
     if (!k || String(k).startsWith('sprinkle_') || String(k).includes('sync_time')) {
-      const fallbackKey = months[0]?.key || '2569-10';
-      setSelectedMonthKey(fallbackKey);
+      const fallbackKey = months[0]?.key || '';
+      if (fallbackKey) setSelectedMonthKey(fallbackKey);
       return fallbackKey;
     }
     return k;
@@ -132,9 +134,12 @@ export default function App() {
 
   // Current Month Data (guaranteed to always return valid object with csv)
   const currentMonthObj = useMemo(() => {
+    if (allMonthsList.length === 0) {
+      return { key: '', label: 'ไม่มีข้อมูลเดือน', csv: '' };
+    }
     const found = getMonthData(selectedMonthKey);
     if (found && found.csv) return found;
-    const fallback = allMonthsList.find(m => m && m.csv) || allMonthsList[0] || { key: '2569-10', csv: '' };
+    const fallback = allMonthsList.find(m => m && m.csv) || allMonthsList[0] || { key: '', label: 'ไม่มีข้อมูลเดือน', csv: '' };
     return fallback;
   }, [selectedMonthKey, allMonthsList]);
 
@@ -215,10 +220,17 @@ export default function App() {
   const [isUploadNewMonthOpen, setIsUploadNewMonthOpen] = useState(false);
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
+  const [dataManagerInitialTab, setDataManagerInitialTab] = useState('months');
   const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
   const [pendingUsersCount, setPendingUsersCount] = useState(() => getPendingUsersCount());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [notification, setNotification] = useState(null);
+
+  const canDeleteData = canUserDeleteData(currentUser);
+  const openDataManager = (tab = 'months') => {
+    setDataManagerInitialTab(tab);
+    setIsDataManagerOpen(true);
+  };
 
   // Sync pending approval count on user updates
   useEffect(() => {
@@ -551,6 +563,11 @@ export default function App() {
 
   // Month select handler
   const handleSelectMonth = (key) => {
+    if (key === '') {
+      setSelectedMonthState('');
+      setSelectedMonthKey('');
+      return;
+    }
     if (!key || String(key).startsWith('sprinkle_') || String(key).includes('sync_time')) {
       return;
     }
@@ -634,6 +651,33 @@ export default function App() {
   };
 
   const handleRefreshCurrentMonth = async () => {
+    if (Array.isArray(currentMonthObj?.branchSheets) && currentMonthObj.branchSheets.length > 0) {
+      setIsRefreshing(true);
+      try {
+        const res = await syncMultiBranchMonthFromSheets(
+          currentMonthObj.key,
+          currentMonthObj.branchSheets,
+          currentMonthObj.label
+        );
+        if (!res.success) {
+          throw new Error('ไม่สามารถดึงข้อมูลจาก Google Sheets ได้');
+        }
+        setAllMonthsList(getAllMonths());
+        setSelectedMonthState(currentMonthObj.key);
+        const partialMsg = res.failedBranches.length > 0
+          ? ` (ไม่สำเร็จ ${res.failedBranches.length} คลัง: ${res.failedBranches.map(b => b.branch).join(', ')})`
+          : '';
+        showNotification(
+          `ซิงค์ข้อมูลเดือน ${currentMonthObj.label} สำเร็จ (${res.syncedBranches.length}/${currentMonthObj.branchSheets.length} คลัง, ${res.totalVehicles} คัน)${partialMsg}`,
+          res.failedBranches.length > 0 ? 'info' : 'success'
+        );
+      } catch (err) {
+        showNotification('ไม่สามารถซิงค์ได้: ' + err.message, 'error');
+      } finally {
+        setIsRefreshing(false);
+      }
+      return;
+    }
     await runMasterSync({ silent: false, force: true });
   };
 
@@ -756,7 +800,8 @@ export default function App() {
           onPrint={(v) => setPrintVehicle(v)}
           onOpenApprovalModal={() => canManage && setIsApprovalModalOpen(true)}
           pendingUsersCount={canManage ? pendingUsersCount : 0}
-          onOpenDataManager={() => canManage && setIsDataManagerOpen(true)}
+          onOpenDataManager={() => canManage && openDataManager('months')}
+          onOpenDeleteData={canDeleteData ? () => openDataManager('delete_data') : null}
           onOpenUploadModal={() => canManage && setIsUploadNewMonthOpen(true)}
           activeTab={mobileTab}
           onChangeTab={handleChangeMobileTab}
@@ -802,14 +847,20 @@ export default function App() {
               onOpenUploadModal={() => setIsUploadNewMonthOpen(true)}
               currentUser={currentUser}
               currentMonthData={data}
+              initialTab={dataManagerInitialTab}
               onDataChanged={(newKey) => {
-                setAllMonthsList(getAllMonths());
-                if (newKey) {
+                const updated = getAllMonths();
+                setAllMonthsList(updated);
+                if (newKey !== undefined) {
                   setSelectedMonthState(newKey);
                   setSelectedMonthKey(newKey);
+                } else if (!updated.some(m => m.key === selectedMonthKey)) {
+                  const fallbackKey = updated[0]?.key || '';
+                  setSelectedMonthState(fallbackKey);
+                  setSelectedMonthKey(fallbackKey);
                 }
               }}
-              onSyncAllFromLooker={handleRefreshCurrentMonth}
+              onSyncAllFromLooker={() => runMasterSync({ silent: false, force: true })}
               onResetToLooker={handleResetToLooker}
               isSyncingLooker={isRefreshing}
               lastSyncTime={lastSyncTime}
@@ -853,6 +904,11 @@ export default function App() {
                   : currentUser.title || 'หัวหน้างาน'}
                 )
               </span>
+              {canDeleteData && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/30 font-bold text-[10px]">
+                  สิทธิ์ลบข้อมูล (171938)
+                </span>
+              )}
             </span>
             <div className="flex items-center gap-2.5">
               <button
@@ -926,13 +982,26 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setIsSettingsMenuOpen(false);
-                            setIsDataManagerOpen(true);
+                            openDataManager('months');
                           }}
                           className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
                         >
                           <Database className="w-4 h-4 text-slate-600 shrink-0" />
                           <span>จัดการข้อมูลและสาขา</span>
                         </button>
+                        {canDeleteData && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSettingsMenuOpen(false);
+                              openDataManager('delete_data');
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>ลบข้อมูล (เดือน / สาขา)</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1216,14 +1285,20 @@ export default function App() {
             onOpenUploadModal={() => setIsUploadNewMonthOpen(true)}
             currentUser={currentUser}
             currentMonthData={data}
+            initialTab={dataManagerInitialTab}
             onDataChanged={(newKey) => {
-              setAllMonthsList(getAllMonths());
-              if (newKey) {
+              const updated = getAllMonths();
+              setAllMonthsList(updated);
+              if (newKey !== undefined) {
                 setSelectedMonthState(newKey);
                 setSelectedMonthKey(newKey);
+              } else if (!updated.some(m => m.key === selectedMonthKey)) {
+                const fallbackKey = updated[0]?.key || '';
+                setSelectedMonthState(fallbackKey);
+                setSelectedMonthKey(fallbackKey);
               }
             }}
-            onSyncAllFromLooker={handleRefreshCurrentMonth}
+            onSyncAllFromLooker={() => runMasterSync({ silent: false, force: true })}
             onResetToLooker={handleResetToLooker}
             isSyncingLooker={isRefreshing}
             lastSyncTime={lastSyncTime}

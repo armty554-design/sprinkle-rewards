@@ -20,7 +20,9 @@ import {
   Settings,
   ArrowLeft,
   Link2,
-  Check
+  Check,
+  Trash2,
+  AlertCircle
 } from 'lucide-react';
 import { isManagementRole } from '../utils/authHelpers';
 
@@ -42,6 +44,7 @@ export default function MobileVehicleView({
   onOpenApprovalModal,
   pendingUsersCount = 0,
   onOpenDataManager,
+  onOpenDeleteData,
   onOpenUploadModal,
   activeTab: controlledMobileTab,
   onChangeTab,
@@ -85,20 +88,22 @@ export default function MobileVehicleView({
             </div>
           </div>
           <div className="flex items-center space-x-2">
-            <div className="relative">
-              <select
-                value={selectedMonthKey}
-                onChange={(e) => onSelectMonth(e.target.value)}
-                className="py-1 pl-2.5 pr-6 text-xs font-bold bg-slate-100 text-slate-800 rounded-lg border-0 appearance-none cursor-pointer"
-              >
-                {allMonths.map(m => (
-                  <option key={m.key} value={m.key}>
-                    {m.label.replace(' 2569', '')}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            {allMonths.length > 0 && (
+              <div className="relative">
+                <select
+                  value={selectedMonthKey}
+                  onChange={(e) => onSelectMonth(e.target.value)}
+                  className="py-1 pl-2.5 pr-6 text-xs font-bold bg-slate-100 text-slate-800 rounded-lg border-0 appearance-none cursor-pointer"
+                >
+                  {allMonths.map(m => (
+                    <option key={m.key} value={m.key}>
+                      {m.label.replace(' 2569', '')}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            )}
             {onCopyLink && (
               <button
                 type="button"
@@ -117,14 +122,40 @@ export default function MobileVehicleView({
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center p-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center max-w-sm w-full shadow-xs">
-            <User className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center max-w-sm w-full shadow-xs space-y-2.5">
+            {isSupervisor ? <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-1" /> : <User className="w-10 h-10 text-slate-300 mx-auto mb-1" />}
             <h3 className="font-bold text-slate-900 text-sm">
-              ไม่พบข้อมูลของรหัสพนักงาน {currentUser?.empId || '-'} ในเดือน {currentMonthLabel}
+              {isSupervisor && allMonths.length === 0
+                ? 'ยังไม่มีข้อมูลเดือนในระบบ'
+                : `ไม่พบข้อมูลของรหัสพนักงาน ${currentUser?.empId || '-'} ในเดือน ${currentMonthLabel}`}
             </h3>
-            <p className="text-xs text-slate-500 mt-1.5">
-              กรุณาเลือกเดือนอื่นจากเมนูมุมขวาบน เพื่อดูประวัติผลคะแนนของท่าน
+            <p className="text-xs text-slate-500">
+              {isSupervisor && allMonths.length === 0
+                ? 'ข้อมูลเดือนหรือสาขาอาจถูกลบออกแล้ว สามารถจัดการหรือกู้คืนข้อมูลเดือนตั้งต้นได้ด้านล่าง'
+                : 'กรุณาเลือกเดือนอื่นจากเมนูมุมขวาบน เพื่อดูประวัติผลคะแนนของท่าน'}
             </p>
+            {isSupervisor && (onOpenDataManager || onOpenDeleteData) && (
+              <div className="flex flex-col gap-2 pt-2">
+                {onOpenDataManager && (
+                  <button
+                    onClick={onOpenDataManager}
+                    className="w-full py-2 px-4 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Database className="w-4 h-4 text-sky-400" />
+                    <span>จัดการข้อมูลและสาขา</span>
+                  </button>
+                )}
+                {onOpenDeleteData && (
+                  <button
+                    onClick={onOpenDeleteData}
+                    className="w-full py-2 px-4 rounded-xl bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>ลบข้อมูล / กู้คืนเดือนตั้งต้น</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -280,6 +311,19 @@ export default function MobileVehicleView({
                       >
                         <Database className="w-4 h-4 text-slate-600 shrink-0" />
                         <span>จัดการข้อมูลและสาขา</span>
+                      </button>
+                    )}
+                    {onOpenDeleteData && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsSettingsOpen(false);
+                          onOpenDeleteData();
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>ลบข้อมูล (เดือน / สาขา)</span>
                       </button>
                     )}
                     <button

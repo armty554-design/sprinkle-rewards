@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { cleanText, cleanNum, normalizeDetailedSheetRows } from './parser.js';
+import { cleanText, cleanNum, normalizeDetailedSheetRows, normalizeBranchName } from './parser.js';
 
 export const MASTER_SPREADSHEET_ID = '1GdiQEkdAUT8JLMQEnaFOlV6o5goWm2j_v1HXney7hZc';
 export const MASTER_LATEST_GID = '1816567626';
@@ -107,10 +107,12 @@ export function extractMonthlySheetsFromWorkbook(workbook, XLSX) {
       if (!carCode || carCode.length < 3 || isNaN(parseInt(carCode[0], 10))) continue;
 
       const trimmed = trimRowRight(r, contentWidth);
+      const branch = normalizeBranchName(trimmed[0]);
+      if (branch) {
+        trimmed[0] = branch;
+        branchesSet.add(branch);
+      }
       vehicleRows.push(trimmed);
-
-      const branch = cleanText(trimmed[0]);
-      if (branch) branchesSet.add(branch);
       if (rewardCol >= 0 && rewardCol < trimmed.length) {
         totalReward += cleanNum(trimmed[rewardCol]);
       }

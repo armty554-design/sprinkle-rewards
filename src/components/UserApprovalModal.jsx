@@ -26,7 +26,8 @@ import {
   setStrictModeEnabled,
   addOfficeUserDirectly,
   OFFICE_BRANCH_LIST,
-  findOfficeStaffByEmpId
+  findOfficeStaffByEmpId,
+  canUserDeleteData
 } from '../utils/userManagement';
 
 export default function UserApprovalModal({ isOpen, onClose, currentAdminName = 'ผู้ดูแลระบบ', onUsersChanged }) {
@@ -368,6 +369,12 @@ export default function UserApprovalModal({ isOpen, onClose, currentAdminName = 
                       <Upload className="w-2.5 h-2.5" />
                       <span>สิทธิ์อัพโหลด</span>
                     </span>
+                    {canUserDeleteData(u) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        <Trash2 className="w-2.5 h-2.5" />
+                        <span>สิทธิ์ลบข้อมูล (เดือน/สาขา)</span>
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">

@@ -1,4 +1,5 @@
 // Centralized authentication, role-resolution, and RBAC isolation helpers
+import { isDeleteAuthorizedEmpId } from './userManagement.js';
 
 export const AUTH_SESSION_VERSION = 2;
 
@@ -250,6 +251,8 @@ export function resolveLoginCredential({
             name: registered.fullName,
             title: `${registered.position || 'เจ้าหน้าที่จัดการ'} (${registered.branch || 'สนญ.'})`,
             branch: registered.branch,
+            canUpload: registered.canUpload !== false,
+            canDelete: registered.canDelete === true || isDeleteAuthorizedEmpId(registered.empId),
             sessionVersion: AUTH_SESSION_VERSION,
           },
         };

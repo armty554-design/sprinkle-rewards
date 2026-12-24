@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { cleanNum, cleanText } from './parser.js';
+import { cleanNum, cleanText, normalizeBranchName } from './parser.js';
 
 export const LOOKER_SPREADSHEET_ID = '1GdiQEkdAUT8JLMQEnaFOlV6o5goWm2j_v1HXney7hZc';
 export const LOOKER_GID = '2115397650';
@@ -178,7 +178,7 @@ export function parseLookerRow(r, rowIndex, col, generateDefectsFn) {
 
   const general = {
     rowIndex,
-    branch: cleanText(r[col.branch]),
+    branch: normalizeBranchName(r[col.branch]),
     month: normMonth ? formatLookerMonthLabel(normMonth) : rawMonth,
     monthKey: normMonth || rawMonth,
     empId: cleanText(r[col.empId]),
@@ -405,7 +405,7 @@ export function splitLookerCsvByMonth(csvText) {
   const result = {};
   for (const monthKey of Array.from(byMonth.keys()).sort()) {
     const mRows = byMonth.get(monthKey);
-    const branches = Array.from(new Set(mRows.map(r => cleanText(r[col.branch])).filter(Boolean)));
+    const branches = Array.from(new Set(mRows.map(r => normalizeBranchName(r[col.branch])).filter(Boolean)));
     const totalReward = mRows.reduce((sum, r) => sum + cleanNum(r[col.totalReward]), 0);
     const csv = Papa.unparse([headerRow, ...mRows], { newline: '\r\n' });
     result[monthKey] = {

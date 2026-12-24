@@ -20,7 +20,7 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/lucide-react') || id.includes('node_modules/papaparse')) {
             return 'vendor-core';
           }
-          if (id.includes('/src/data/allMonthsData')) {
+          if (id.includes('/src/data/allMonthsData') || id.includes('/src/data/month256911Data')) {
             return 'data-months';
           }
           if (id.includes('/src/data/annualExcellenceData')) {

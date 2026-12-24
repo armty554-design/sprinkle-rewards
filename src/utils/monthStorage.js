@@ -1,16 +1,17 @@
-// Month data manager supporting preloaded detailed monthly sheets (01-2569 .. 09-2569) and automatic live sync (10-2569..12-2569+),
+// Month data manager supporting preloaded detailed monthly sheets (01-2569 .. 11-2569) and automatic live sync (10-2569..12-2569+),
 // plus high-capacity IndexedDB storage for saving all 18 branches across multiple months without 5MB quota errors.
 import { PRELOADED_MONTHS } from '../data/allMonthsData.js';
-import { idbSaveMonth, idbGetAllMonths, idbDeleteMonth } from './idbStorage.js';
+import { idbSaveMonth, idbGetAllMonths, idbDeleteMonth, idbSetItem, idbGetItem } from './idbStorage.js';
 import Papa from 'papaparse';
 import { isLookerFormat, buildLookerColMap, splitLookerCsvByMonth, LOOKER_GID } from './lookerParser.js';
-import { normalizeDetailedSheetRows } from './parser.js';
+import { normalizeDetailedSheetRows, normalizeBranchName } from './parser.js';
 import { extractMonthlySheetsFromBuffer, MASTER_SPREADSHEET_ID, MASTER_XLSX_URL } from './sheetWorkbookSync.js';
 
 const STORAGE_CUSTOM_MONTHS = 'sprinkle_custom_months';
 const STORAGE_SELECTED_MONTH = 'sprinkle_selected_month';
-const STORAGE_LOOKER_VERSION = 'sprinkle_full_sheets69_reset_v3_m10';
-const LOOKER_CLEAN_VERSION = 'sheets69_full_v3_m10';
+const STORAGE_DELETED_MONTHS = 'sprinkle_deleted_months';
+const STORAGE_LOOKER_VERSION = 'sprinkle_full_sheets69_reset_v4_m11';
+const LOOKER_CLEAN_VERSION = 'sheets69_full_v4_m11';
 const STORAGE_LAST_AUTO_SYNC = 'sprinkle_last_auto_sync_ts';
 const STORAGE_LAST_SYNC_ATTEMPT = 'sprinkle_last_sync_attempt_ts';
 export const AUTO_SYNC_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes cooldown to prevent excessive 16.7MB XLSX downloads
@@ -18,6 +19,7 @@ export const SYNC_FAILURE_BACKOFF_MS = 5 * 60 * 1000; // 5 minutes backoff after
 
 // In-memory cache & active sync lock
 let customMonthsCache = null;
+let deletedMonthsCache = null;
 let cachedSortedMonths = null;
 let isInitialized = false;
 let activeWorkbookSyncPromise = null;
@@ -158,12 +160,97 @@ function trySyncToLocalStorage(monthsObj) {
 
 function getLatestPreloadedKey() {
   const keys = Object.keys(PRELOADED_MONTHS).sort();
-  return keys[keys.length - 1] || '2569-10';
+  return keys[keys.length - 1] || '2569-11';
+}
+
+/**
+ * Extracts active vehicle rows from normalized 170-column rows (stops at summary rows).
+ */
+function extractVehicleRows(rows) {
+  const normRows = normalizeDetailedSheetRows(rows);
+  const vehicles = [];
+  for (let i = 3; i < normRows.length; i++) {
+    const r = normRows[i];
+    if (!r || r.length < 20) continue;
+
+    const col8 = String(r[8] || '').trim().toLowerCase();
+    if (col8 === 'sum' || col8.includes('ข้อมูลจาก link') || col8.includes('รวม')) {
+      break;
+    }
+
+    const carCode = String(r[3] || '').trim();
+    if (!carCode || carCode.length < 3 || isNaN(parseInt(carCode[0], 10))) {
+      continue;
+    }
+
+    vehicles.push(r);
+  }
+  return vehicles;
+}
+
+export function isPreloadedMonthKey(monthKey) {
+  const normKey = normalizeMonthKey(monthKey);
+  return Boolean(PRELOADED_MONTHS[normKey]);
+}
+
+export function getPreloadedBranchSheets(monthKey) {
+  const normKey = normalizeMonthKey(monthKey);
+  return PRELOADED_MONTHS[normKey]?.branchSheets || [];
+}
+
+export function getDeletedMonthKeys() {
+  if (deletedMonthsCache !== null) {
+    return deletedMonthsCache;
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_DELETED_MONTHS);
+    if (!raw) {
+      deletedMonthsCache = [];
+      return deletedMonthsCache;
+    }
+    const parsed = JSON.parse(raw);
+    deletedMonthsCache = Array.isArray(parsed)
+      ? Array.from(new Set(parsed.map(k => normalizeMonthKey(k)).filter(Boolean)))
+      : [];
+    return deletedMonthsCache;
+  } catch {
+    deletedMonthsCache = [];
+    return deletedMonthsCache;
+  }
+}
+
+function persistDeletedMonths(keys) {
+  const clean = Array.from(new Set((keys || []).map(k => normalizeMonthKey(k)).filter(Boolean)));
+  deletedMonthsCache = clean;
+  invalidateMonthsMemo();
+  try {
+    localStorage.setItem(STORAGE_DELETED_MONTHS, JSON.stringify(clean));
+  } catch {}
+  idbSetItem(STORAGE_DELETED_MONTHS, clean);
+  return clean;
+}
+
+function markMonthsDeleted(keys) {
+  const current = new Set(getDeletedMonthKeys());
+  (keys || []).forEach(k => {
+    const norm = normalizeMonthKey(k);
+    if (norm) current.add(norm);
+  });
+  return persistDeletedMonths(Array.from(current));
+}
+
+function unmarkMonthDeleted(key) {
+  const norm = normalizeMonthKey(key);
+  if (!norm) return;
+  const current = getDeletedMonthKeys();
+  if (current.includes(norm)) {
+    persistDeletedMonths(current.filter(k => k !== norm));
+  }
 }
 
 /**
  * Removes all previously cached/uploaded monthly & daily datasets from IndexedDB and localStorage
- * so only the clean Looker 69 dataset remains.
+ * so only the clean bundled + synced dataset remains.
  */
 export async function clearAndResetToLookerMonths({ dispatch = true } = {}) {
   try {
@@ -178,8 +265,10 @@ export async function clearAndResetToLookerMonths({ dispatch = true } = {}) {
   }
 
   customMonthsCache = {};
+  persistDeletedMonths([]);
   invalidateMonthsMemo();
   localStorage.removeItem(STORAGE_CUSTOM_MONTHS);
+  localStorage.removeItem(STORAGE_DELETED_MONTHS);
   localStorage.removeItem('sprinkle_current_data');
   localStorage.removeItem('sprinkle_daily_history');
   localStorage.removeItem('sprinkle_looker_clean_reset_v1');
@@ -198,12 +287,13 @@ export async function clearAndResetToLookerMonths({ dispatch = true } = {}) {
 
 /**
  * Initialize storage on app startup:
- * 1. Performs a one-time clean reset of old cached months on upgrade to Looker 69
- * 2. Loads custom/synced months from IndexedDB into memory cache
+ * 1. Performs a one-time clean reset of old cached months on upgrade
+ * 2. Loads deleted flags and custom/synced months from IndexedDB into memory cache
  * 3. Migrates any localStorage items to IndexedDB
  */
 export async function initStorage() {
   getCustomMonths();
+  getDeletedMonthKeys();
 
   try {
     let hasUpdates = false;
@@ -212,15 +302,42 @@ export async function initStorage() {
       await clearAndResetToLookerMonths({ dispatch: false });
       hasUpdates = true;
     } else {
-      const idbMonths = await idbGetAllMonths();
+      const [idbMonths, idbDeleted] = await Promise.all([
+        idbGetAllMonths(),
+        idbGetItem(STORAGE_DELETED_MONTHS)
+      ]);
 
-      // Merge IDB into memory cache
+      if (localStorage.getItem(STORAGE_DELETED_MONTHS) === null && Array.isArray(idbDeleted)) {
+        deletedMonthsCache = Array.from(new Set(idbDeleted.map(k => normalizeMonthKey(k)).filter(Boolean)));
+        try {
+          localStorage.setItem(STORAGE_DELETED_MONTHS, JSON.stringify(deletedMonthsCache));
+        } catch {}
+        invalidateMonthsMemo();
+        hasUpdates = true;
+      }
+
+      const deletedSet = new Set(getDeletedMonthKeys());
+
+      // Merge IDB into memory cache (respecting deleted months)
       if (idbMonths && Object.keys(idbMonths).length > 0) {
         Object.keys(idbMonths).forEach(k => {
           const item = idbMonths[k];
           if (item && item.key) {
-            if (!customMonthsCache[item.key] || (item.uploadedAt && item.uploadedAt > (customMonthsCache[item.key].uploadedAt || ''))) {
-              customMonthsCache[item.key] = item;
+            const normKey = normalizeMonthKey(item.key);
+            if (deletedSet.has(normKey)) {
+              idbDeleteMonth(item.key);
+              if (customMonthsCache[normKey]) {
+                delete customMonthsCache[normKey];
+                hasUpdates = true;
+              }
+              return;
+            }
+            if (!customMonthsCache[normKey] || (item.uploadedAt && item.uploadedAt > (customMonthsCache[normKey].uploadedAt || ''))) {
+              customMonthsCache[normKey] = {
+                ...item,
+                key: normKey,
+                label: formatThaiMonthLabel(item.label || normKey)
+              };
               hasUpdates = true;
             }
           }
@@ -228,8 +345,14 @@ export async function initStorage() {
         if (hasUpdates) invalidateMonthsMemo();
       }
 
-      // Migrate any cached months into IndexedDB
+      // Migrate any cached months into IndexedDB (skipping deleted)
       Object.keys(customMonthsCache).forEach(k => {
+        if (deletedSet.has(normalizeMonthKey(k))) {
+          delete customMonthsCache[k];
+          hasUpdates = true;
+          invalidateMonthsMemo();
+          return;
+        }
         if (!idbMonths || !idbMonths[k]) {
           idbSaveMonth(customMonthsCache[k]);
         }
@@ -247,6 +370,7 @@ export async function initStorage() {
     }
     return true;
   } catch (err) {
+    isInitialized = true;
     console.warn('initStorage failed:', err);
     return false;
   }
@@ -265,7 +389,9 @@ export async function syncLookerMonthsToStorage(lookerCsvText) {
   const customMonths = getCustomMonths();
   const now = new Date().toISOString();
 
+  const deletedSet = new Set(getDeletedMonthKeys());
   for (const key of syncedKeys) {
+    if (deletedSet.has(normalizeMonthKey(key))) continue;
     const item = monthsMap[key];
     const monthObj = {
       key,
@@ -317,7 +443,9 @@ export async function syncWorkbookMonthsToStorage(arrayBuffer, { autoSelectNew =
   const updatedKeys = [];
   let customModified = false;
 
+  const deletedSet = new Set(getDeletedMonthKeys());
   for (const key of syncedKeys) {
+    if (deletedSet.has(normalizeMonthKey(key))) continue;
     const item = monthsMap[key];
     const preloadedCsv = PRELOADED_MONTHS[key]?.csv;
     const existingCustom = customMonths[key];
@@ -435,14 +563,15 @@ export async function syncMasterWorkbookFromRemote({ force = false, maxAgeMs = A
   }
 }
 
-// Get list of all available months (memoized until customMonthsCache changes)
+// Get list of all available months (memoized until customMonthsCache / deletedMonthsCache changes)
 export function getAllMonths() {
   if (cachedSortedMonths !== null) {
     return cachedSortedMonths;
   }
   const customMonths = getCustomMonths();
+  const deletedSet = new Set(getDeletedMonthKeys());
 
-  // Combine preloaded Looker 69 months and synced/custom updates
+  // Combine preloaded months and synced/custom updates
   const all = { ...PRELOADED_MONTHS, ...customMonths };
 
   // Normalize and clean each month
@@ -455,29 +584,50 @@ export function getAllMonths() {
     if (rawKey.startsWith('sprinkle_') || rawKey.includes('sync_time')) return;
 
     const normKey = normalizeMonthKey(rawKey);
+    if (deletedSet.has(normKey)) return;
+
     const cleanLabel = formatThaiMonthLabel(item.label || rawKey);
+    const preloadedMeta = PRELOADED_MONTHS[normKey];
     monthMap.set(normKey, {
       ...item,
       key: normKey,
-      label: cleanLabel
+      label: cleanLabel,
+      branchSheets: item.branchSheets || preloadedMeta?.branchSheets
     });
   });
 
-  // Sort descending chronologically (e.g. 2569-10, 2569-09, ..., 2569-01)
+  // Sort descending chronologically (e.g. 2569-11, 2569-10, ..., 2569-01)
   cachedSortedMonths = Array.from(monthMap.values()).sort((a, b) => b.key.localeCompare(a.key));
   return cachedSortedMonths;
 }
 
 export function getMonthData(monthKey) {
-  const latestKey = getLatestPreloadedKey();
+  const deletedSet = new Set(getDeletedMonthKeys());
   if (!monthKey || String(monthKey).startsWith('sprinkle_') || String(monthKey).includes('sync_time')) {
-    return getMonthData(latestKey);
+    const all = getAllMonths();
+    return all.find(m => m && m.csv) || all[0] || null;
   }
 
   const normKey = normalizeMonthKey(monthKey);
+  if (deletedSet.has(normKey)) {
+    const all = getAllMonths();
+    return all.find(m => m && m.csv) || all[0] || null;
+  }
+
   const customMonths = getCustomMonths();
-  if (customMonths[normKey] && customMonths[normKey].csv) return customMonths[normKey];
-  if (customMonths[monthKey] && customMonths[monthKey].csv) return customMonths[monthKey];
+  const preloadedMeta = PRELOADED_MONTHS[normKey];
+  if (customMonths[normKey] && customMonths[normKey].csv) {
+    return {
+      ...customMonths[normKey],
+      branchSheets: customMonths[normKey].branchSheets || preloadedMeta?.branchSheets
+    };
+  }
+  if (customMonths[monthKey] && customMonths[monthKey].csv) {
+    return {
+      ...customMonths[monthKey],
+      branchSheets: customMonths[monthKey].branchSheets || preloadedMeta?.branchSheets
+    };
+  }
 
   if (PRELOADED_MONTHS[normKey] && PRELOADED_MONTHS[normKey].csv) return PRELOADED_MONTHS[normKey];
   if (PRELOADED_MONTHS[monthKey] && PRELOADED_MONTHS[monthKey].csv) return PRELOADED_MONTHS[monthKey];
@@ -562,6 +712,7 @@ export function saveNewMonth(monthKey, label, csvText, note = '') {
       note: note || 'อัปโหลดโดยผู้ใช้'
     };
 
+    unmarkMonthDeleted(normKey);
     customMonths[normKey] = monthObj;
     customMonthsCache = customMonths;
     invalidateMonthsMemo();
@@ -591,7 +742,7 @@ export function mergeBranchIntoMonth(monthKey, branchCsv, label = '', note = '')
     const normKey = normalizeMonthKey(monthKey) || `month_${Date.now()}`;
     const cleanLabel = formatThaiMonthLabel(label || normKey);
     const existingMonth = getMonthData(normKey);
-    if (!existingMonth || !existingMonth.csv) {
+    if (!existingMonth || !existingMonth.csv || normalizeMonthKey(existingMonth.key) !== normKey) {
       return saveNewMonth(normKey, cleanLabel, branchCsv, note);
     }
 
@@ -627,17 +778,23 @@ export function mergeBranchIntoMonth(monthKey, branchCsv, label = '', note = '')
       };
 
       existingRows.slice(1).filter(r => validRow(r, col.carCode)).forEach(r => {
-        const key = `${(r[col.branch] || '').toString().trim()}_${(r[col.carCode] || '').toString().trim()}`;
-        vehicleMap.set(key, r);
+        const b = normalizeBranchName(r[col.branch]);
+        const next = [...r];
+        next[col.branch] = b;
+        const key = `${b}_${(r[col.carCode] || '').toString().trim()}`;
+        vehicleMap.set(key, next);
       });
 
       newRows.slice(1).filter(r => validRow(r, newCol.carCode)).forEach(r => {
-        const key = `${(r[newCol.branch] || '').toString().trim()}_${(r[newCol.carCode] || '').toString().trim()}`;
-        vehicleMap.set(key, r);
+        const b = normalizeBranchName(r[newCol.branch]);
+        const next = [...r];
+        next[newCol.branch] = b;
+        const key = `${b}_${(r[newCol.carCode] || '').toString().trim()}`;
+        vehicleMap.set(key, next);
       });
 
       combinedRows = [existingRows[0], ...Array.from(vehicleMap.values())];
-      branchesFound = Array.from(new Set(Array.from(vehicleMap.values()).map(r => (r[col.branch] || '').toString().trim()).filter(Boolean)));
+      branchesFound = Array.from(new Set(Array.from(vehicleMap.values()).map(r => normalizeBranchName(r[col.branch])).filter(Boolean)));
     } else {
       // Full 170-col merge (normalize raw sheet numbering/No1/No2 headers if present)
       const normExisting = normalizeDetailedSheetRows(existingRows);
@@ -663,25 +820,30 @@ export function mergeBranchIntoMonth(monthKey, branchCsv, label = '', note = '')
       const existingVehicles = sliceBeforeSummary(normExisting);
       const newVehicles = sliceBeforeSummary(normNew);
 
-      const vehicleKey = (r) => `${(r[0] || '').toString().trim()}_${(r[3] || '').toString().trim()}`;
+      const vehicleKey = (r) => `${normalizeBranchName(r[0])}_${(r[3] || '').toString().trim()}`;
       const vehicleMap = new Map();
 
       existingVehicles.forEach(r => {
-        vehicleMap.set(vehicleKey(r), trimRowColumns(r));
+        const next = [...r];
+        next[0] = normalizeBranchName(r[0]);
+        vehicleMap.set(vehicleKey(next), trimRowColumns(next));
       });
 
       newVehicles.forEach(r => {
-        vehicleMap.set(vehicleKey(r), trimRowColumns(r));
+        const next = [...r];
+        next[0] = normalizeBranchName(r[0]);
+        vehicleMap.set(vehicleKey(next), trimRowColumns(next));
       });
 
       combinedRows = [
         ...headerRows,
         ...Array.from(vehicleMap.values())
       ];
-      branchesFound = Array.from(new Set(Array.from(vehicleMap.values()).map(r => (r[0] || '').toString().trim()).filter(Boolean)));
+      branchesFound = Array.from(new Set(Array.from(vehicleMap.values()).map(r => normalizeBranchName(r[0])).filter(Boolean)));
     }
 
     const mergedCsv = Papa.unparse(combinedRows, { newline: '\r\n' });
+    unmarkMonthDeleted(normKey);
 
     const customMonths = getCustomMonths();
     const monthObj = {
@@ -693,6 +855,7 @@ export function mergeBranchIntoMonth(monthKey, branchCsv, label = '', note = '')
       note: note || `รวมข้อมูลสาขา (${branchesFound.length} สาขา: ${branchesFound.join(', ')}) เรียบร้อย`
     };
 
+    unmarkMonthDeleted(normKey);
     customMonths[normKey] = monthObj;
     customMonthsCache = customMonths;
     invalidateMonthsMemo();
@@ -712,23 +875,398 @@ export function mergeBranchIntoMonth(monthKey, branchCsv, label = '', note = '')
   }
 }
 
-export function deleteCustomMonth(monthKey) {
+export function deleteMonthsBatch(monthKeys = []) {
   try {
-    const customMonths = getCustomMonths();
-    delete customMonths[monthKey];
+    const targetKeys = Array.from(new Set((monthKeys || []).map(k => normalizeMonthKey(k)).filter(Boolean)));
+    if (targetKeys.length === 0) {
+      return { success: false, deletedCount: 0, deletedKeys: [], nextMonthKey: getSelectedMonthKey() };
+    }
+
+    const customMonths = { ...getCustomMonths() };
+    const preloadedToMark = [];
+
+    targetKeys.forEach(normKey => {
+      delete customMonths[normKey];
+      idbDeleteMonth(normKey);
+      if (isPreloadedMonthKey(normKey)) {
+        preloadedToMark.push(normKey);
+      }
+    });
+
+    Object.keys(customMonths).forEach(rawKey => {
+      if (targetKeys.includes(normalizeMonthKey(rawKey))) {
+        delete customMonths[rawKey];
+        idbDeleteMonth(rawKey);
+      }
+    });
+
+    customMonthsCache = customMonths;
+    if (preloadedToMark.length > 0) {
+      markMonthsDeleted(preloadedToMark);
+    } else {
+      invalidateMonthsMemo();
+    }
+    trySyncToLocalStorage(customMonths);
+
+    const remaining = getAllMonths();
+    const currentSelected = normalizeMonthKey(getSelectedMonthKey());
+    const nextMonthKey = targetKeys.includes(currentSelected)
+      ? (remaining[0]?.key || '')
+      : (remaining.some(m => m.key === currentSelected) ? currentSelected : (remaining[0]?.key || ''));
+
+    setSelectedMonthKey(nextMonthKey);
+    window.dispatchEvent(new Event('sprinkle_months_updated'));
+    return {
+      success: true,
+      deletedCount: targetKeys.length,
+      deletedKeys: targetKeys,
+      nextMonthKey
+    };
+  } catch (err) {
+    console.error('Failed to delete months:', err);
+    return { success: false, deletedCount: 0, deletedKeys: [], nextMonthKey: getSelectedMonthKey() };
+  }
+}
+
+export function deleteCustomMonth(monthKey) {
+  const res = deleteMonthsBatch([monthKey]);
+  return Boolean(res.success);
+}
+
+/**
+ * Deletes one or more branches from a specific month's CSV (supports both 170-col and 49-col Looker format).
+ * If no vehicle rows remain in that month, removes the entire month cleanly.
+ */
+export function deleteBranchesFromMonth(monthKey, branchNames = []) {
+  try {
+    const normKey = normalizeMonthKey(monthKey);
+    const branchSet = new Set((branchNames || []).map(b => normalizeBranchName(b)).filter(Boolean));
+    if (!normKey || branchSet.size === 0) {
+      return { success: false, removedVehicles: 0, monthRemoved: false };
+    }
+
+    const existingMonth = getMonthData(normKey);
+    if (!existingMonth || !existingMonth.csv || normalizeMonthKey(existingMonth.key) !== normKey) {
+      return { success: false, removedVehicles: 0, monthRemoved: false };
+    }
+
+    const parsed = Papa.parse(existingMonth.csv, { skipEmptyLines: false });
+    const rows = parsed.data || [];
+    const looker = isLookerFormat(rows);
+
+    let updatedCsv = '';
+    let removedVehicles = 0;
+    let remainingCount = 0;
+    let branchesRemaining = [];
+
+    if (looker) {
+      const col = buildLookerColMap(rows[0]);
+      const vehicles = rows.slice(1).filter(r => r && String(r[col.carCode] || '').trim().length > 0);
+      const remaining = [];
+      vehicles.forEach(r => {
+        const b = normalizeBranchName(r[col.branch]);
+        if (branchSet.has(b)) {
+          removedVehicles++;
+        } else {
+          const next = [...r];
+          next[col.branch] = b;
+          remaining.push(next);
+        }
+      });
+      if (removedVehicles === 0) return { success: false, removedVehicles: 0, monthRemoved: false };
+      remainingCount = remaining.length;
+      if (remainingCount === 0) {
+        const delRes = deleteMonthsBatch([normKey]);
+        return {
+          success: delRes.success,
+          monthKey: normKey,
+          removedVehicles,
+          remainingVehicles: 0,
+          monthRemoved: true,
+          nextMonthKey: delRes.nextMonthKey
+        };
+      }
+      updatedCsv = Papa.unparse([rows[0], ...remaining], { newline: '\r\n' });
+      branchesRemaining = Array.from(new Set(remaining.map(r => normalizeBranchName(r[col.branch])).filter(Boolean)));
+    } else {
+      const normRows = normalizeDetailedSheetRows(rows);
+      const headerRows = normRows.slice(0, 3).map(r => trimRowColumns(r));
+      const activeVehicles = extractVehicleRows(normRows);
+      const remaining = [];
+      activeVehicles.forEach(r => {
+        const b = normalizeBranchName(r[0]);
+        if (branchSet.has(b)) {
+          removedVehicles++;
+        } else {
+          const next = [...r];
+          next[0] = b;
+          remaining.push(trimRowColumns(next));
+        }
+      });
+      if (removedVehicles === 0) return { success: false, removedVehicles: 0, monthRemoved: false };
+      remainingCount = remaining.length;
+      if (remainingCount === 0) {
+        const delRes = deleteMonthsBatch([normKey]);
+        return {
+          success: delRes.success,
+          monthKey: normKey,
+          removedVehicles,
+          remainingVehicles: 0,
+          monthRemoved: true,
+          nextMonthKey: delRes.nextMonthKey
+        };
+      }
+      updatedCsv = Papa.unparse([...headerRows, ...remaining], { newline: '\r\n' });
+      branchesRemaining = Array.from(new Set(remaining.map(r => normalizeBranchName(r[0])).filter(Boolean)));
+    }
+
+    const deletedList = Array.from(branchSet).join(', ');
+    unmarkMonthDeleted(normKey);
+
+    const customMonths = { ...getCustomMonths() };
+    const monthObj = {
+      ...existingMonth,
+      key: normKey,
+      label: formatThaiMonthLabel(existingMonth.label || normKey),
+      isLooker: looker || undefined,
+      csv: updatedCsv,
+      uploadedAt: new Date().toISOString(),
+      note: `ลบข้อมูลสาขา (${deletedList}) แล้ว • คงเหลือ ${branchesRemaining.length} สาขา (${remainingCount} คัน)`
+    };
+
+    customMonths[normKey] = monthObj;
     customMonthsCache = customMonths;
     invalidateMonthsMemo();
 
-    // Delete from IndexedDB
-    idbDeleteMonth(monthKey);
-
-    // Sync to localStorage
+    idbSaveMonth(monthObj);
     trySyncToLocalStorage(customMonths);
-
     window.dispatchEvent(new Event('sprinkle_months_updated'));
-    return true;
+
+    return {
+      success: true,
+      monthKey: normKey,
+      removedVehicles,
+      remainingVehicles: remainingCount,
+      monthRemoved: false,
+      nextMonthKey: normKey
+    };
   } catch (err) {
-    return false;
+    console.error('Failed to delete branch from month:', err);
+    return { success: false, removedVehicles: 0, monthRemoved: false };
+  }
+}
+
+/**
+ * Deletes one or more branches across specified months (or all months in the system).
+ */
+export function deleteBranchesAcrossMonths(branchNames = [], targetMonthKeys = null) {
+  const all = getAllMonths();
+  const keysToProcess = Array.isArray(targetMonthKeys) && targetMonthKeys.length > 0
+    ? Array.from(new Set(targetMonthKeys.map(k => normalizeMonthKey(k)).filter(Boolean)))
+    : all.map(m => m.key);
+
+  let affectedMonthsCount = 0;
+  let removedMonthsCount = 0;
+  let removedVehiclesCount = 0;
+  let nextMonthKey = getSelectedMonthKey();
+
+  keysToProcess.forEach(k => {
+    const res = deleteBranchesFromMonth(k, branchNames);
+    if (res.success) {
+      affectedMonthsCount++;
+      removedVehiclesCount += res.removedVehicles;
+      if (res.monthRemoved) {
+        removedMonthsCount++;
+        if (res.nextMonthKey !== undefined) {
+          nextMonthKey = res.nextMonthKey;
+        }
+      }
+    }
+  });
+
+  return {
+    success: affectedMonthsCount > 0,
+    affectedMonthsCount,
+    removedMonthsCount,
+    removedVehiclesCount,
+    nextMonthKey
+  };
+}
+
+/**
+ * Restores all deleted preloaded months back into the system.
+ */
+export function restoreDeletedPreloadedMonths() {
+  const deleted = getDeletedMonthKeys();
+  if (deleted.length === 0) return { success: false, restoredCount: 0 };
+  persistDeletedMonths([]);
+  const all = getAllMonths();
+  const nextKey = all[0]?.key || getLatestPreloadedKey();
+  setSelectedMonthKey(nextKey);
+  window.dispatchEvent(new Event('sprinkle_months_updated'));
+  return { success: true, restoredCount: deleted.length, nextMonthKey: nextKey };
+}
+
+/**
+ * Live-syncs a multi-branch month (such as 2569-11) from an array of { branch, sheetId, gid } Google Sheets.
+ * Falls back to existing CSV rows for any branch whose sheet fails to fetch.
+ */
+export async function syncMultiBranchMonthFromSheets(monthKey, branchSheets = [], label = '') {
+  const normKey = normalizeMonthKey(monthKey);
+  if (!normKey || !Array.isArray(branchSheets) || branchSheets.length === 0) {
+    return { success: false, syncedBranches: [], failedBranches: [], totalVehicles: 0 };
+  }
+
+  const fetchedResults = await Promise.all(
+    branchSheets.map(async (src) => {
+      try {
+        const exportUrl = `https://docs.google.com/spreadsheets/d/${src.sheetId}/export?format=csv&gid=${src.gid}`;
+        const res = await fetch(exportUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (!text || text.trim().startsWith('<')) throw new Error('Invalid CSV response');
+        const parsed = Papa.parse(text, { skipEmptyLines: false });
+        const rows = normalizeDetailedSheetRows(parsed.data || []);
+        const vehicles = extractVehicleRows(rows);
+        if (vehicles.length === 0) throw new Error('No vehicle rows found');
+        return { ok: true, branch: src.branch, rows, vehicles };
+      } catch (err) {
+        return { ok: false, branch: src.branch, error: err.message };
+      }
+    })
+  );
+
+  const okResults = fetchedResults.filter(r => r.ok);
+  const failedBranches = fetchedResults.filter(r => !r.ok).map(r => ({ branch: r.branch, error: r.error }));
+
+  if (okResults.length === 0) {
+    return { success: false, syncedBranches: [], failedBranches, totalVehicles: 0 };
+  }
+
+  const existing = getMonthData(normKey);
+  const existingValid = existing && existing.csv && normalizeMonthKey(existing.key) === normKey;
+  const existingRows = existingValid ? normalizeDetailedSheetRows(Papa.parse(existing.csv, { skipEmptyLines: false }).data || []) : [];
+  const headerRows = (okResults[0].rows.length >= 3 ? okResults[0].rows.slice(0, 3) : existingRows.slice(0, 3)).map(r => trimRowColumns(r));
+
+  const syncedBranchNames = new Set();
+  const vehicleMap = new Map();
+  const vehicleKey = (r) => `${normalizeBranchName(r[0])}_${String(r[3] || '').trim()}`;
+
+  okResults.forEach(res => {
+    res.vehicles.forEach(r => {
+      const bName = normalizeBranchName(r[0]);
+      if (bName) syncedBranchNames.add(bName);
+      const normalizedRow = [...r];
+      normalizedRow[0] = bName;
+      vehicleMap.set(vehicleKey(normalizedRow), trimRowColumns(normalizedRow));
+    });
+  });
+
+  if (existingRows.length >= 4 && failedBranches.length > 0) {
+    const failedSet = new Set(failedBranches.map(f => normalizeBranchName(f.branch)));
+    extractVehicleRows(existingRows).forEach(r => {
+      const bName = normalizeBranchName(r[0]);
+      if (failedSet.has(bName) && !syncedBranchNames.has(bName)) {
+        const normalizedRow = [...r];
+        normalizedRow[0] = bName;
+        vehicleMap.set(vehicleKey(normalizedRow), trimRowColumns(normalizedRow));
+      }
+    });
+  }
+
+  const combinedRows = [...headerRows, ...Array.from(vehicleMap.values())];
+  const mergedCsv = Papa.unparse(combinedRows, { newline: '\r\n' });
+  const cleanLabel = formatThaiMonthLabel(label || normKey);
+  const monthObj = {
+    key: normKey,
+    label: cleanLabel,
+    source: 'branch_sheets_18',
+    csv: mergedCsv,
+    branchSheets,
+    uploadedAt: new Date().toISOString(),
+    note: `ซิงค์สดจาก Google Sheets (${okResults.length}/${branchSheets.length} คลัง, ${vehicleMap.size} คัน)`
+  };
+
+  unmarkMonthDeleted(normKey);
+
+  const customMonths = { ...getCustomMonths() };
+  customMonths[normKey] = monthObj;
+  customMonthsCache = customMonths;
+  invalidateMonthsMemo();
+
+  await idbSaveMonth(monthObj);
+  trySyncToLocalStorage(customMonths);
+  setSelectedMonthKey(normKey);
+  window.dispatchEvent(new Event('sprinkle_months_updated'));
+
+  return {
+    success: true,
+    syncedBranches: okResults.map(r => r.branch),
+    failedBranches,
+    totalVehicles: vehicleMap.size,
+    monthObj
+  };
+}
+
+/**
+ * Analyzes month CSV to return vehicle count, branches, total reward, and per-branch breakdown
+ * (supports both 49-col Looker format and 170-col detailed sheet format).
+ */
+export function getMonthBranchBreakdown(csvText) {
+  if (!csvText || typeof csvText !== 'string') return { count: 0, branches: [], branchStats: [], totalReward: 0 };
+  try {
+    const parsed = Papa.parse(csvText, { skipEmptyLines: false });
+    const rows = parsed.data || [];
+
+    const branchMap = new Map();
+    let totalReward = 0;
+    let vehicleCount = 0;
+
+    if (isLookerFormat(rows)) {
+      const col = buildLookerColMap(rows[0]);
+      const vehicles = rows.slice(1).filter(r => r && String(r[col.carCode] || '').trim().length > 0);
+      vehicleCount = vehicles.length;
+      vehicles.forEach(r => {
+        const branch = normalizeBranchName(r[col.branch]) || 'ไม่ระบุ';
+        const val = parseFloat(String(r[col.totalReward] || '0').replace(/,/g, '').trim());
+        const reward = isNaN(val) ? 0 : val;
+        totalReward += reward;
+        if (!branchMap.has(branch)) branchMap.set(branch, { branch, count: 0, totalReward: 0 });
+        const entry = branchMap.get(branch);
+        entry.count++;
+        entry.totalReward += reward;
+      });
+    } else {
+      const normRows = normalizeDetailedSheetRows(rows);
+      const vehicles = extractVehicleRows(normRows);
+      vehicleCount = vehicles.length;
+      const h2 = normRows[2] || [];
+      let rewardCol = h2.findIndex(c => String(c).trim() === 'รวมเงินรางวัล');
+      if (rewardCol === -1) rewardCol = 140;
+
+      vehicles.forEach(r => {
+        const branch = normalizeBranchName(r[0]) || 'ไม่ระบุ';
+        const val = parseFloat(String(r[rewardCol] || '0').replace(/,/g, ''));
+        const reward = isNaN(val) ? 0 : val;
+        totalReward += reward;
+        if (!branchMap.has(branch)) branchMap.set(branch, { branch, count: 0, totalReward: 0 });
+        const entry = branchMap.get(branch);
+        entry.count++;
+        entry.totalReward += reward;
+      });
+    }
+
+    const branchStats = Array.from(branchMap.values()).sort((a, b) => a.branch.localeCompare(b.branch, 'th'));
+    const branches = branchStats.map(b => b.branch);
+
+    return {
+      count: vehicleCount,
+      branches,
+      branchStats,
+      totalReward
+    };
+  } catch {
+    return { count: 0, branches: [], branchStats: [], totalReward: 0 };
   }
 }
 
@@ -736,78 +1274,34 @@ export function deleteCustomMonth(monthKey) {
  * Quick analysis of month CSV to return vehicle count, branches, and rewards
  */
 export function getMonthQuickStats(csvText) {
-  if (!csvText || typeof csvText !== 'string') return { count: 0, branches: [], totalReward: 0 };
-  try {
-    const parsed = Papa.parse(csvText, { skipEmptyLines: false });
-    const rows = parsed.data || [];
-
-    if (isLookerFormat(rows)) {
-      const col = buildLookerColMap(rows[0]);
-      const vehicles = rows.slice(1).filter(r => r && String(r[col.carCode] || '').trim().length > 0);
-      const branches = Array.from(new Set(vehicles.map(r => String(r[col.branch] || '').trim()).filter(Boolean))).sort();
-      let totalReward = 0;
-      vehicles.forEach(r => {
-        const val = parseFloat(String(r[col.totalReward] || '0').replace(/,/g, '').trim());
-        if (!isNaN(val)) totalReward += val;
-      });
-      return {
-        count: vehicles.length,
-        branches,
-        totalReward
-      };
-    }
-
-    const normRows = normalizeDetailedSheetRows(rows);
-    const vehicles = [];
-    for (let i = 3; i < normRows.length; i++) {
-      const r = normRows[i];
-      if (!r) continue;
-      const col8 = String(r[8] || '').trim().toLowerCase();
-      if (col8 === 'sum' || col8.includes('ข้อมูลจาก link') || col8.includes('รวม')) break;
-      const c = (r[3] || '').toString().trim();
-      if (c && c.length >= 3 && !isNaN(parseInt(c[0], 10))) {
-        vehicles.push(r);
-      }
-    }
-    const branches = Array.from(new Set(vehicles.map(r => (r[0] || '').toString().trim()).filter(Boolean))).sort();
-
-    // Total reward column from row 2 ('รวมเงินรางวัล')
-    let totalReward = 0;
-    const h2 = normRows[2] || [];
-    let rewardCol = h2.findIndex(c => String(c).trim() === 'รวมเงินรางวัล');
-    if (rewardCol === -1) rewardCol = 140;
-
-    vehicles.forEach(r => {
-      const val = parseFloat(String(r[rewardCol] || '0').replace(/,/g, ''));
-      if (!isNaN(val)) totalReward += val;
-    });
-
-    return {
-      count: vehicles.length,
-      branches,
-      totalReward
-    };
-  } catch (e) {
-    return { count: 0, branches: [], totalReward: 0 };
-  }
+  const { count, branches, totalReward } = getMonthBranchBreakdown(csvText);
+  return { count, branches, totalReward };
 }
 
 export function getSelectedMonthKey() {
   const saved = localStorage.getItem(STORAGE_SELECTED_MONTH);
-  // Before async IndexedDB hydration finishes, preserve valid YYYY-MM selection (e.g. 2569-10..2569-12)
+  // Before async IndexedDB hydration finishes, preserve valid YYYY-MM selection (e.g. 2569-11)
   if (!isInitialized && saved && /^25\d{2}-\d{2}$/.test(saved)) {
     return saved;
   }
   const all = getAllMonths();
   const validKeys = new Set(all.map(m => m.key));
-  if (!saved || saved.startsWith('sprinkle_') || saved.includes('sync_time') || (validKeys.size > 0 && !validKeys.has(saved))) {
-    const fallback = all[0]?.key || getLatestPreloadedKey();
-    localStorage.setItem(STORAGE_SELECTED_MONTH, fallback);
+  if (!saved || saved.startsWith('sprinkle_') || saved.includes('sync_time') || !validKeys.has(saved)) {
+    const fallback = all[0]?.key || '';
+    if (fallback) {
+      localStorage.setItem(STORAGE_SELECTED_MONTH, fallback);
+    } else {
+      localStorage.removeItem(STORAGE_SELECTED_MONTH);
+    }
     return fallback;
   }
   return saved;
 }
 
 export function setSelectedMonthKey(key) {
+  if (!key) {
+    localStorage.removeItem(STORAGE_SELECTED_MONTH);
+    return;
+  }
   localStorage.setItem(STORAGE_SELECTED_MONTH, key);
 }

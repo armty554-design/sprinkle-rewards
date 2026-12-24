@@ -174,7 +174,8 @@ export const OFFICE_STAFF_LIST = [
     "branch": "รามอินทรา",
     "zone": "B",
     "role": "office",
-    "canUpload": true
+    "canUpload": true,
+    "canDelete": true
   },
   {
     "empId": "171920",
@@ -534,7 +535,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "นฤพล",
     "lastName": "วัชพืช",
     "position": "ผู้จัดการสาขา",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -545,7 +546,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "เฉลิมชัย",
     "lastName": "เจริญเฟื่องฟู",
     "position": "หัวหน้าโลจิสติกส์",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -556,7 +557,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "พูนสวัสดิ์",
     "lastName": "มั่นแก้ว",
     "position": "หัวหน้าโลจิสติกส์",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -567,7 +568,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "วันนา",
     "lastName": "ถูกพันธ์",
     "position": "หัวหน้าธุรการบริการ",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -578,7 +579,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "วรรณภา",
     "lastName": "ราศรี",
     "position": "เจ้าหน้าที่ธุรการบริการ",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -589,7 +590,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "อนงค์",
     "lastName": "ยอดลี",
     "position": "เจ้าหน้าที่ธุรการบริการ",
-    "branch": "ปทุมธานี",
+    "branch": "ปทุมธานี 1",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -941,7 +942,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "สุบรรณ",
     "lastName": "ขันธรักษา",
     "position": "ผู้จัดการสาขา",
-    "branch": "ดอนเมือง",
+    "branch": "ปทุมธานี 2",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -952,7 +953,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "เถลิงเกียรติ",
     "lastName": "พ่วงสอน",
     "position": "หัวหน้าโลจิสติกส์",
-    "branch": "ดอนเมือง",
+    "branch": "ปทุมธานี 2",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -963,7 +964,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "ชัยวุฒิ",
     "lastName": "รามแก้ว",
     "position": "หัวหน้าโลจิสติกส์",
-    "branch": "ดอนเมือง",
+    "branch": "ปทุมธานี 2",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -974,7 +975,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "กัญญาณัฐ",
     "lastName": "ไชยต้นเทือก",
     "position": "หัวหน้าธุรการบริการ",
-    "branch": "ดอนเมือง",
+    "branch": "ปทุมธานี 2",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -985,7 +986,7 @@ export const OFFICE_STAFF_LIST = [
     "firstName": "ณัฐณิชา",
     "lastName": "เข็มทอง",
     "position": "เจ้าหน้าที่ธุรการบริการ",
-    "branch": "ดอนเมือง",
+    "branch": "ปทุมธานี 2",
     "zone": "A",
     "role": "office",
     "canUpload": true
@@ -1130,14 +1131,14 @@ export const OFFICE_BRANCH_LIST = [
   'บางบัวทอง',
   'ประชาชื่น',
   'พระราม 2',
-  'ปทุมธานี',
+  'ปทุมธานี 1',
   'บุคคโล',
   'พระราม 3',
   'ปากเกร็ด',
   'กิ่งแก้ว',
   'พุทธมณฑลสาย 1',
   'ประเวศ',
-  'ดอนเมือง',
+  'ปทุมธานี 2',
   'สำนักงาน',
   'ยิ่งโอฬาร',
   'สาขา 1 (สนญ.)'

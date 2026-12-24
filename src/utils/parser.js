@@ -29,6 +29,13 @@ export function cleanText(val) {
   return String(val).trim();
 }
 
+export function normalizeBranchName(val) {
+  const clean = cleanText(val);
+  if (clean === 'ดอนเมือง') return 'ปทุมธานี 2';
+  if (clean === 'ปทุมธานี') return 'ปทุมธานี 1';
+  return clean;
+}
+
 /**
  * Protects exported CSV cells against Spreadsheet Formula / DDE Injection (=, +, -, @, tab, CR).
  * Preserves legitimate plain negative numbers/percentages (e.g. -255, -11.25%).
@@ -381,7 +388,7 @@ export function parseCSVData(csvText) {
     
     // Stop if we hit the summary rows
     const col8 = cleanText(r[8]).toLowerCase();
-    const col0 = cleanText(r[0]);
+    const col0 = normalizeBranchName(r[0]);
     const carCode = cleanText(r[3]);
 
     if (col8 === 'sum' || col8.includes('ข้อมูลจาก link') || col8.includes('รวม')) {
@@ -458,7 +465,7 @@ export function parseCSVData(csvText) {
 }
 
 function parseDriverRow(r, rowIndex, colMap) {
-  const branch = cleanText(r[0]);
+  const branch = normalizeBranchName(r[0]);
   const month = cleanText(r[1]);
   const empId = cleanText(r[2]);
   const carCode = cleanText(r[3]);

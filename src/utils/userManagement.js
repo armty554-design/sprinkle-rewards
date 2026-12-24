@@ -1,8 +1,20 @@
 // Office staff & Management registration & Admin approval management utility
 import { OFFICE_STAFF_LIST, findOfficeStaffByEmpId, OFFICE_BRANCH_LIST } from '../data/officeStaffData';
+import { normalizeBranchName } from './parser.js';
 
 const STORAGE_USERS_KEY = 'sprinkle_registered_users';
 const STORAGE_STRICT_MODE_KEY = 'sprinkle_require_approval_strict';
+
+export const DELETE_AUTHORIZED_EMP_IDS = ['171938'];
+
+export function isDeleteAuthorizedEmpId(empId) {
+  return DELETE_AUTHORIZED_EMP_IDS.includes(String(empId || '').trim());
+}
+
+export function canUserDeleteData(user) {
+  if (!user) return false;
+  return isDeleteAuthorizedEmpId(user.empId) || user.canDelete === true;
+}
 
 // Pre-approved office staff list from official IMPORTRANGE roster
 const DEFAULT_OFFICE_USERS = OFFICE_STAFF_LIST.map(staff => ({
@@ -14,6 +26,7 @@ const DEFAULT_OFFICE_USERS = OFFICE_STAFF_LIST.map(staff => ({
   zone: staff.zone,
   role: 'office',
   canUpload: true,
+  canDelete: staff.canDelete === true || isDeleteAuthorizedEmpId(staff.empId),
   status: 'approved',
   registeredAt: 'นำเข้าจากระบบ',
   approvedAt: 'อนุมัติอัตโนมัติ (รายชื่อออฟฟิศ)',
@@ -24,8 +37,14 @@ export function getRegisteredUsers() {
   try {
     const raw = localStorage.getItem(STORAGE_USERS_KEY);
     const customList = raw ? JSON.parse(raw) : [];
-    const validCustom = Array.isArray(customList) 
-      ? customList.filter(u => u && !u.id?.startsWith('reg_demo') && u.empId !== 'OF001')
+    const validCustom = Array.isArray(customList)
+      ? customList
+          .filter(u => u && !u.id?.startsWith('reg_demo') && u.empId !== 'OF001')
+          .map(u => ({
+            ...u,
+            branch: normalizeBranchName(u.branch),
+            canDelete: u.canDelete === true || isDeleteAuthorizedEmpId(u.empId)
+          }))
       : [];
     
     // Combine custom users (who may override or add new entries) with the 101 office staff list
@@ -146,6 +165,7 @@ export function registerOfficeUser({ empId, fullName, firstName = '', lastName =
     branch: cleanBranch,
     role: 'office', // Office management role with upload rights
     canUpload: true,
+    canDelete: isDeleteAuthorizedEmpId(cleanEmpId),
     status: 'pending', // always pending until admin approves
     registeredAt: thaiDate,
     approvedAt: null,
@@ -190,6 +210,7 @@ export function addOfficeUserDirectly({ empId, fullName, position, branch, admin
       branch: cleanBranch,
       role: 'office',
       canUpload: true,
+      canDelete: isDeleteAuthorizedEmpId(cleanEmpId),
       status: 'approved',
       approvedAt: thaiDate,
       approvedBy: adminName,
@@ -205,6 +226,7 @@ export function addOfficeUserDirectly({ empId, fullName, position, branch, admin
       branch: cleanBranch,
       role: 'office',
       canUpload: true,
+      canDelete: isDeleteAuthorizedEmpId(cleanEmpId),
       status: 'approved',
       registeredAt: thaiDate,
       approvedAt: thaiDate,

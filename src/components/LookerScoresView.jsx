@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import Papa from 'papaparse';
 import { idbGetItem, idbSetItem } from '../utils/idbStorage';
-import { sanitizeCsvCell } from '../utils/parser';
+import { sanitizeCsvCell, normalizeBranchName } from '../utils/parser';
 
 const STORAGE_KEY = 'sprinkle_looker_scores_csv';
 const STORAGE_SYNC_TIME_KEY = 'sprinkle_looker_scores_sync_time';
@@ -129,7 +129,7 @@ export default function LookerScoresView() {
     const branchSet = new Set();
 
     const formattedRows = rawRows.map((r, idx) => {
-      const branch = r[2] || '';
+      const branch = normalizeBranchName(r[2]);
       const month = r[3] || '';
       const empId = r[4] || '';
       const carNo = r[5] || '';
