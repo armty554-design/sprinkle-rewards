@@ -115,7 +115,9 @@ function runSourceSecurityChecks() {
   if (fs.existsSync(loginFile)) {
     const loginCode = fs.readFileSync(loginFile, 'utf8');
     const hasRosterLeak = loginCode.includes('findOfficeStaffByEmpId');
-    const hasPersistentLockout = loginCode.includes('STORAGE_ADMIN_LOCKOUT');
+    // The lockout is enforced by the server, where clearing the browser cannot reset it
+    const serverCode = fs.readFileSync(path.join(ROOT, 'scripts/apps-script/sprinkle-server.gs'), 'utf8');
+    const hasPersistentLockout = serverCode.includes("if (failed >= MAX_FAILED_LOGINS) return fail('locked');");
     recordCheck(
       'ความปลอดภัยระบบล็อกอิน',
       'ป้องกันสุ่มรหัสพนักงานออฟฟิศ & Lockout ถาวร',
