@@ -31,13 +31,7 @@ import {
 } from 'lucide-react';
 import { getCachedParsedMonth } from '../utils/parser.js';
 import { formatThaiMonthLabel } from '../utils/monthStorage.js';
-
-const COMPLAINT_CODES = ['1.3', '2.2', '2.3', '2.5', '2.6', '4.4', '4.5'];
-
-function isComplaintDefect(d) {
-  if (!d) return false;
-  return COMPLAINT_CODES.includes(d.code) || Boolean(d.title?.includes('ข้อร้องเรียน'));
-}
+import { isComplaintDefect } from '../utils/complaints.js';
 
 function extractComplaintRecords(vehicles = []) {
   const records = [];

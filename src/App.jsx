@@ -33,6 +33,8 @@ import {
   sanitizeUrlStateForUser,
   buildCanonicalUrl,
   normalizeBasePath,
+  EXECUTIVE_MOBILE_TABS,
+  RESTRICTED_MOBILE_TABS,
 } from './utils/urlState';
 import {
   AlertCircle,
@@ -67,6 +69,13 @@ const UserApprovalModal = lazy(() => import('./components/UserApprovalModal'));
 const AdminDataManagerModal = lazy(() => import('./components/AdminDataManagerModal'));
 
 const STORAGE_AUTH_USER = 'sprinkle_auth_user';
+
+const toExecutiveMobileTab = (mtab) =>
+  EXECUTIVE_MOBILE_TABS.includes(mtab) ? mtab : 'executive';
+
+// On a phone, managers land on the company overview unless the link names a page or a car
+const opensOnMobileOverview = (isMobile, user, url) =>
+  isMobile && isManagementRole(user) && !url.tab && !url.mtab && !url.car;
 
 export default function App() {
   const isMobile = useIsMobile(768);
@@ -118,7 +127,9 @@ export default function App() {
   const [lastSyncTime, setLastSyncTime] = useState(() => getLastAutoSyncTime());
 
   // Active view tab & deep-linked sub-states
-  const [activeTab, setActiveTab] = useState(() => initialUrl.tab || 'single'); // 'single', 'vehicles', 'analytics', ...
+  const [activeTab, setActiveTab] = useState(() =>
+    opensOnMobileOverview(isMobile, currentUser, initialUrl) ? 'executive' : initialUrl.tab || 'single'
+  ); // 'single', 'vehicles', 'analytics', ...
   const [viewMode, setViewMode] = useState('grid'); // 'grid', 'table'
   const [execSubTab, setExecSubTab] = useState(() =>
     ['branches', 'trend', 'head2head'].includes(initialUrl.subtab) ? initialUrl.subtab : 'branches'
@@ -127,7 +138,8 @@ export default function App() {
     initialUrl.subtab === 'monthly' ? 'monthly' : 'overview'
   );
   const [mobileTab, setMobileTab] = useState(() => {
-    if (initialUrl.tab === 'executive') return 'executive';
+    if (initialUrl.tab === 'executive') return toExecutiveMobileTab(initialUrl.mtab);
+    if (opensOnMobileOverview(isMobile, currentUser, initialUrl)) return 'executive';
     if (initialUrl.tab === 'audit') return 'audit';
     return initialUrl.mtab || 'summary';
   });
@@ -392,6 +404,8 @@ export default function App() {
       }
       if (parsed.tab && canAccessTab(user, parsed.tab)) {
         setActiveTab(parsed.tab);
+      } else if (opensOnMobileOverview(isMobile, user, parsed)) {
+        setActiveTab('executive');
       } else {
         setActiveTab('single');
       }
@@ -404,7 +418,8 @@ export default function App() {
         if (parsed.tab === 'kpi_board') {
           setKpiSubTab(parsed.subtab === 'monthly' ? 'monthly' : 'overview');
         }
-        if (parsed.tab === 'executive') setMobileTab('executive');
+        if (parsed.tab === 'executive') setMobileTab(toExecutiveMobileTab(parsed.mtab));
+        else if (opensOnMobileOverview(isMobile, user, parsed)) setMobileTab('executive');
         else if (parsed.tab === 'audit') setMobileTab('audit');
         else if (parsed.mtab) setMobileTab(parsed.mtab);
       } else {
@@ -412,7 +427,7 @@ export default function App() {
         setExecSubTab('branches');
         setKpiSubTab('overview');
         setMobileTab(
-          parsed.mtab && parsed.mtab !== 'executive' && parsed.mtab !== 'audit'
+          RESTRICTED_MOBILE_TABS.includes(parsed.mtab)
             ? parsed.mtab
             : 'summary'
         );
@@ -449,7 +464,7 @@ export default function App() {
       setActiveTab(tab);
       if (tab === 'executive') setMobileTab('executive');
       else if (tab === 'audit') setMobileTab('audit');
-      else if (tab === 'single' && (mobileTab === 'executive' || mobileTab === 'audit')) {
+      else if (tab === 'single' && !RESTRICTED_MOBILE_TABS.includes(mobileTab)) {
         setMobileTab('summary');
       }
     },
@@ -500,12 +515,12 @@ export default function App() {
 
   const handleChangeMobileTab = useCallback(
     (nextMtab) => {
-      if (!isManagementRole(currentUser) && (nextMtab === 'executive' || nextMtab === 'audit')) {
+      if (!isManagementRole(currentUser) && !RESTRICTED_MOBILE_TABS.includes(nextMtab)) {
         return;
       }
       historyPushPendingRef.current = true;
       setMobileTab(nextMtab);
-      if (nextMtab === 'executive') setActiveTab('executive');
+      if (EXECUTIVE_MOBILE_TABS.includes(nextMtab)) setActiveTab('executive');
       else if (nextMtab === 'audit') setActiveTab('audit');
       else setActiveTab('single');
     },

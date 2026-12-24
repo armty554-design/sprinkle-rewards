@@ -18,8 +18,14 @@ export const VALID_MOBILE_TABS = [
   'defects',
   'all_items',
   'executive',
+  'exec_branches',
+  'exec_report',
+  'more',
   'audit',
 ];
+
+// Mobile pages that belong to the desktop "executive" tab
+export const EXECUTIVE_MOBILE_TABS = ['executive', 'exec_branches', 'exec_report', 'more'];
 
 export const RESTRICTED_MOBILE_TABS = ['summary', 'defects', 'all_items'];
 
@@ -198,7 +204,7 @@ export function sanitizeUrlStateForUser(
   // Derive mobile tab coherently if coming from a desktop executive/audit link
   let safeMtab = 'summary';
   if (safeTab === 'executive') {
-    safeMtab = 'executive';
+    safeMtab = EXECUTIVE_MOBILE_TABS.includes(safeInput.mtab) ? safeInput.mtab : 'executive';
   } else if (safeTab === 'audit') {
     safeMtab = 'audit';
   } else if (safeInput.mtab && VALID_MOBILE_TABS.includes(safeInput.mtab)) {
@@ -275,6 +281,14 @@ export function buildCanonicalUrl(
     state.mtab !== 'summary' &&
     effectiveTab === 'single' &&
     (canManage ? VALID_MOBILE_TABS.includes(state.mtab) : RESTRICTED_MOBILE_TABS.includes(state.mtab))
+  ) {
+    params.set('mtab', state.mtab);
+  }
+
+  if (
+    effectiveTab === 'executive' &&
+    state.mtab !== 'executive' &&
+    EXECUTIVE_MOBILE_TABS.includes(state.mtab)
   ) {
     params.set('mtab', state.mtab);
   }
