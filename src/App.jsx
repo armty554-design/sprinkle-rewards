@@ -39,12 +39,14 @@ import {
   getMobilePage,
   getTabForMobilePage,
 } from './utils/urlState';
+import { recordVisit } from './utils/loginLog';
 import { AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 // Lazy-loaded management views & modals (keeps LoginScreen and driver mobile view fast and lightweight)
 const OverviewView = lazy(() => import('./components/dashboard/OverviewView'));
 const CompareView = lazy(() => import('./components/dashboard/CompareView'));
 const ComplaintsView = lazy(() => import('./components/dashboard/ComplaintsView'));
+const LoginLogView = lazy(() => import('./components/dashboard/LoginLogView'));
 const PersonView = lazy(() => import('./components/dashboard/PersonView'));
 const UploadNewMonthModal = lazy(() => import('./components/UploadNewMonthModal'));
 const VehiclePrintSlip = lazy(() => import('./components/VehiclePrintSlip'));
@@ -239,6 +241,12 @@ export default function App() {
     return () => window.removeEventListener('sprinkle_users_updated', handleUsersUpdate);
   }, []);
 
+  // Someone already signed in when the page opens; new logins are recorded in handleLogin
+  const returningUserRef = useRef(currentUser);
+  useEffect(() => {
+    recordVisit(returningUserRef.current, 'open');
+  }, []);
+
   const showNotification = useCallback((msg, type = 'info') => {
     setNotification({ msg, type });
     setTimeout(() => {
@@ -410,6 +418,7 @@ export default function App() {
       }
     }
     setCurrentUser(user);
+    recordVisit(user, 'login');
     localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
     showNotification(`ยินดีต้อนรับ ${user.name}`, 'success');
   };
@@ -730,6 +739,7 @@ export default function App() {
     { key: 'kpi_board', label: 'KPI 36 หัวข้อ' },
     { key: 'complaints', label: 'ข้อร้องเรียน' },
     { key: 'audit', label: 'ตรวจบันทึกข้อมูล' },
+    { key: 'login_log', label: 'ประวัติการเข้าใช้งาน' },
   ]
     .filter(({ key }) => canAccessTab(currentUser, key))
     .map(({ key, label }) => ({ label, isActive: safeActiveTab === key, onClick: () => navigateTab(key) }));
@@ -748,7 +758,7 @@ export default function App() {
   ].filter(Boolean);
   const shownPendingCount = canApproveUsers ? pendingUsersCount : 0;
 
-  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || safeActiveTab === 'complaints');
+  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || ['complaints', 'login_log'].includes(safeActiveTab));
   const mainPage = isMainPage && (
     <Suspense fallback={PAGE_LOADING}>
       {safeActiveTab === 'overview' && (
@@ -800,6 +810,7 @@ export default function App() {
       {safeActiveTab === 'excellence_annual' && (
         <AnnualExcellenceView selectedBranch={selectedBranch} onSelectBranch={handleSelectBranchState} canSync={canSync} />
       )}
+      {safeActiveTab === 'login_log' && <LoginLogView />}
       {safeActiveTab === 'complaints' && (
         <ComplaintsView
           vehicles={visibleVehicles}

@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Coins,
   Database,
+  History,
   Home,
   Link2,
   ListChecks,
@@ -54,12 +55,13 @@ const PAGE_TITLES = {
   compare: 'เปรียบเทียบ',
   excellence: 'ยอดเยี่ยมประจำปี',
   complaints: 'ข้อร้องเรียน',
+  login_log: 'ประวัติการเข้าใช้งาน',
   audit: 'ตรวจบันทึกข้อมูล',
   more: 'เพิ่มเติม',
 };
 
 // Pages shared with the desktop dashboard; each has its own month field
-const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints'];
+const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints', 'login_log'];
 
 const LOADING = <div className="py-12 text-center text-[#51647A]">กำลังโหลดข้อมูล...</div>;
 
@@ -452,6 +454,9 @@ export default function MobileVehicleView({
               <MenuButton icon={MessageSquareWarning} label="ข้อร้องเรียน" onClick={() => setMobileTab('complaints')} />
               {canAccessTab(currentUser, 'audit') && (
                 <MenuButton icon={ClipboardCheck} label="ตรวจบันทึกข้อมูล" onClick={() => setMobileTab('audit')} />
+              )}
+              {canAccessTab(currentUser, 'login_log') && (
+                <MenuButton icon={History} label="ประวัติการเข้าใช้งาน" onClick={() => setMobileTab('login_log')} />
               )}
               {onSync && (
                 <MenuButton icon={RotateCw} label={isSyncing ? 'กำลังซิงค์ข้อมูล' : 'ซิงค์จาก Google Sheet'} onClick={() => !isSyncing && onSync()} />

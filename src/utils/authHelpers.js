@@ -28,7 +28,7 @@ const OFFICE_ACCESS = {
 const ROLE_ACCESS = {
   admin: {
     label: 'แอดมิน',
-    tabs: [...DASHBOARD_TABS, 'audit'],
+    tabs: [...DASHBOARD_TABS, 'audit', 'login_log'],
     permissions: ['syncData', 'uploadData', 'manageData', 'approveUsers'],
     homeTab: 'overview',
   },

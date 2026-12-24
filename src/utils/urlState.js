@@ -11,6 +11,7 @@ export const VALID_TABS = [
   'complaints',
   'audit',
   'excellence_annual',
+  'login_log',
 ];
 
 // Pages that were merged into others; links shared before the merge still open the page that replaced them
@@ -32,6 +33,7 @@ export const VALID_MOBILE_TABS = [
   'excellence',
   'complaints',
   'audit',
+  'login_log',
 ];
 
 // Mobile pages that belong to the "overview" tab
@@ -41,6 +43,7 @@ const MOBILE_PAGE_BY_TAB = {
   excellence_annual: 'excellence',
   complaints: 'complaints',
   audit: 'audit',
+  login_log: 'login_log',
 };
 
 export const RESTRICTED_MOBILE_TABS = ['summary', 'defects', 'all_items'];
