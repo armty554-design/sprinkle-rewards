@@ -123,7 +123,7 @@ function runSourceSecurityChecks() {
       'ป้องกันสุ่มรหัสพนักงานออฟฟิศ & Lockout ถาวร',
       !hasRosterLeak && hasPersistentLockout ? 'PASS' : 'FAIL',
       !hasRosterLeak && hasPersistentLockout
-        ? 'ปิด Auto-fill รายชื่อออฟฟิศ และบันทึกเวลาระงับรหัส Admin ลง localStorage แล้ว'
+        ? 'ปิด Auto-fill รายชื่อออฟฟิศ และระงับการลองรหัสแอดมินที่เซิร์ฟเวอร์แล้ว'
         : `ตรวจพบจุดถดถอย (hasRosterLeak=${hasRosterLeak}, hasPersistentLockout=${hasPersistentLockout})`
     );
   }
