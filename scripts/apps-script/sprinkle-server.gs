@@ -2,8 +2,11 @@
  * ที่เก็บกลางของเว็บ Sprinkle Delivery Rewards: รหัสผ่านและสิทธิ์แอดมิน คำขอสมัคร และประวัติการเข้าใช้งาน
  * วิธีติดตั้งอยู่ในหัวข้อ 4.6 ของ docs/USER_MANUAL.md
  *
+ * ตั้งแอดมินหลักคนแรก: ตรวจ FIRST_ADMIN ด้านล่าง เลือกฟังก์ชัน createFirstAdmin กด "เรียกใช้" แล้วดูรหัสชั่วคราวในบันทึกการดำเนินการ
  * ถ้าแอดมินหลักลืมรหัสผ่านทุกคน: เลือกฟังก์ชัน resetMainAdminPasswords ด้านบน กด "เรียกใช้" แล้วดูรหัสชั่วคราวในบันทึกการดำเนินการ
  */
+
+const FIRST_ADMIN = { empId: '171938', name: 'นาย วุฒิชัย จีปน' };
 
 // SHA-256 of the shared "admin" password. It only opens the first-time setup, and stops working once an admin exists.
 const SETUP_PASSWORD_SHA256 = '9cf2d1aae79b5cc5c0c52621f86c7bb6c9353830b89e536b08aff50151927ef5';
@@ -187,7 +190,17 @@ function removeAdmin(request, by) {
   return { ok: true, admins: getAdmins().map(publicAdmin) };
 }
 
-/** เรียกจากหน้า Apps Script เท่านั้น เว็บเรียกฟังก์ชันนี้ไม่ได้ */
+// 2 ฟังก์ชันนี้เรียกจากหน้า Apps Script เท่านั้น เว็บเรียกไม่ได้
+
+function createFirstAdmin() {
+  if (!needsSetup()) {
+    Logger.log('มีแอดมินอยู่แล้ว ถ้าลืมรหัสผ่านให้ใช้ resetMainAdminPasswords');
+    return;
+  }
+  saveAdminRecord({ empId: FIRST_ADMIN.empId, name: FIRST_ADMIN.name, isMain: true, permissions: [] });
+  resetMainAdminPasswords();
+}
+
 function resetMainAdminPasswords() {
   getAdmins().filter((admin) => admin.isMain).forEach((admin) => {
     const temporaryPassword = setTemporaryPassword(admin);
