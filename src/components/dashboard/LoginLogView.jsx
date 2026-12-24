@@ -118,6 +118,8 @@ export default function LoginLogView() {
   }
 
   const today = entries.filter((e) => isWithin(e.time, '1'));
+  const driversToday = today.filter((e) => e.role === 'พี่สปริงเคิล');
+  const othersToday = today.filter((e) => e.role !== 'พี่สปริงเคิล');
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -147,6 +149,8 @@ export default function LoginLogView() {
       <KeyFigures
         items={[
           { label: 'วันนี้', value: `${countPeople(today)} คน`, note: `${today.length} ครั้ง` },
+          { label: 'พี่สปริงเคิลวันนี้', value: `${countPeople(driversToday)} คน`, note: `${driversToday.length} ครั้ง` },
+          { label: 'กลุ่มอื่นวันนี้', value: `${countPeople(othersToday)} คน`, note: `${othersToday.length} ครั้ง` },
           { label: 'ตามตัวกรอง', value: `${countPeople(shown)} คน`, note: `${shown.length} ครั้ง` },
         ]}
       />
