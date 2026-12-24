@@ -21,9 +21,10 @@ import {
   initStorage,
   syncMultiBranchMonthFromSheets
 } from './utils/monthStorage';
-import { getPendingUsersCount, canUserDeleteData } from './utils/userManagement';
 import {
   isSelfOnlyRole,
+  isSuspendedUser,
+  toAdminSession,
   isManagementRole,
   isValidSessionUser,
   filterVehiclesForUser,
@@ -40,6 +41,7 @@ import {
   getTabForMobilePage,
 } from './utils/urlState';
 import { recordVisit } from './utils/loginLog';
+import { callServer, refreshServerConfig } from './utils/server';
 import { AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 // Lazy-loaded management views & modals (keeps LoginScreen and driver mobile view fast and lightweight)
@@ -53,7 +55,7 @@ const VehiclePrintSlip = lazy(() => import('./components/VehiclePrintSlip'));
 const KpiBoardView = lazy(() => import('./components/KpiBoardView'));
 const BranchSubmissionAuditView = lazy(() => import('./components/BranchSubmissionAuditView'));
 const AnnualExcellenceView = lazy(() => import('./components/AnnualExcellenceView'));
-const UserApprovalModal = lazy(() => import('./components/UserApprovalModal'));
+const SettingsView = lazy(() => import('./components/settings/SettingsView'));
 const AdminDataManagerModal = lazy(() => import('./components/AdminDataManagerModal'));
 
 const STORAGE_AUTH_USER = 'sprinkle_auth_user';
@@ -88,8 +90,6 @@ export default function App() {
   const isSelfOnly = isSelfOnlyRole(currentUser);
   const canManage = isManagementRole(currentUser);
   const canUpload = hasPermission(currentUser, 'uploadData');
-  const canManageData = hasPermission(currentUser, 'manageData');
-  const canApproveUsers = hasPermission(currentUser, 'approveUsers');
   const canAudit = canAccessTab(currentUser, 'audit');
   const canSync = hasPermission(currentUser, 'syncData');
 
@@ -171,11 +171,12 @@ export default function App() {
   const [singleViewCarId, setSingleViewCarId] = useState(null);
 
   // Enforce tab guard if user role restricts navigation
+  const isTabAllowed = canAccessTab(currentUser, activeTab);
   useEffect(() => {
-    if (currentUser && !canAccessTab(currentUser, activeTab)) {
-      setActiveTab('single');
+    if (currentUser && !isTabAllowed) {
+      setActiveTab(getHomeTab(currentUser));
     }
-  }, [currentUser, activeTab]);
+  }, [currentUser, isTabAllowed]);
 
   // Current selected vehicle object (strictly from scoped visibleVehicles; resolves selectedCarCode synchronously)
   const currentSelectedVehicle = useMemo(() => {
@@ -211,7 +212,7 @@ export default function App() {
     }
   }, [currentUser, isSelfOnly, currentSelectedVehicle, singleViewCarId, selectedCarCode]);
 
-  const safeActiveTab = canAccessTab(currentUser, activeTab) ? activeTab : 'single';
+  const safeActiveTab = isTabAllowed ? activeTab : getHomeTab(currentUser);
   const mobilePage = getMobilePage(safeActiveTab, mobileTab);
 
   const [linkCopied, setLinkCopied] = useState(false);
@@ -219,27 +220,17 @@ export default function App() {
   // Modals & Settings Popover
   const [printVehicle, setPrintVehicle] = useState(null);
   const [isUploadNewMonthOpen, setIsUploadNewMonthOpen] = useState(false);
-  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
   const [dataManagerInitialTab, setDataManagerInitialTab] = useState('months');
-  const [pendingUsersCount, setPendingUsersCount] = useState(() => getPendingUsersCount());
+  const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [notification, setNotification] = useState(null);
 
-  const canDeleteData = canUserDeleteData(currentUser);
+  const canDeleteData = hasPermission(currentUser, 'deleteData');
   const openDataManager = (tab = 'months') => {
     setDataManagerInitialTab(tab);
     setIsDataManagerOpen(true);
   };
-
-  // Sync pending approval count on user updates
-  useEffect(() => {
-    const handleUsersUpdate = () => {
-      setPendingUsersCount(getPendingUsersCount());
-    };
-    window.addEventListener('sprinkle_users_updated', handleUsersUpdate);
-    return () => window.removeEventListener('sprinkle_users_updated', handleUsersUpdate);
-  }, []);
 
   // Someone already signed in when the page opens; new logins are recorded in handleLogin
   const returningUserRef = useRef(currentUser);
@@ -388,6 +379,11 @@ export default function App() {
     visibleVehicles,
   ]);
 
+  const saveSession = (user) => {
+    setCurrentUser(user);
+    localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
+  };
+
   // Login handler (honors incoming deep-link URL after RBAC sanitization)
   const handleLogin = (user) => {
     if (typeof window !== 'undefined') {
@@ -417,15 +413,15 @@ export default function App() {
         setMobileTab(parsed.mtab || 'summary');
       }
     }
-    setCurrentUser(user);
+    saveSession(user);
     recordVisit(user, 'login');
-    localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
     showNotification(`ยินดีต้อนรับ ${user.name}`, 'success');
   };
 
   // Logout handler (resets view state and clears URL params for next user)
   const handleLogout = () => {
     setCurrentUser(null);
+    setPendingUsersCount(0);
     localStorage.removeItem(STORAGE_AUTH_USER);
     setActiveTab('single');
     setMobileTab('summary');
@@ -442,6 +438,45 @@ export default function App() {
     }
     showNotification('ออกจากระบบเรียบร้อยแล้ว', 'info');
   };
+
+  const handleSignedOut = () => {
+    handleLogout();
+    showNotification('หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่', 'info');
+  };
+
+  // Group menus and suspensions can change on another device: check them each time the page opens.
+  // Without a connection the last known settings stay in use.
+  const [, setConfigVersion] = useState(0);
+  useEffect(() => {
+    const user = returningUserRef.current;
+    refreshServerConfig().then((isFresh) => {
+      if (!isFresh) return;
+      if (isSuspendedUser(user)) handleLogout();
+      else setConfigVersion((version) => version + 1);
+    });
+    // Only when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const adminToken = currentUser?.role === 'admin' ? currentUser.token : null;
+  useEffect(() => {
+    if (!adminToken) return undefined;
+    let isStale = false;
+    callServer('me', { token: adminToken }).then((result) => {
+      if (isStale) return;
+      if (result.ok) {
+        saveSession(toAdminSession({ token: adminToken, admin: result.admin }));
+        setPendingUsersCount(result.pendingCount);
+      } else if (['signed_out', 'must_change_password'].includes(result.error)) {
+        handleSignedOut();
+      }
+    });
+    return () => {
+      isStale = true;
+    };
+    // Once per admin session
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminToken]);
 
   // Navigation helpers (push clean browser history entries)
   const navigateTab = useCallback(
@@ -750,15 +785,18 @@ export default function App() {
       label: isRefreshing ? 'กำลังซิงค์ข้อมูล' : 'ซิงค์จาก Google Sheet',
       onClick: () => !isRefreshing && handleRefreshCurrentMonth(),
     },
-    canManageData && { label: 'จัดการข้อมูลและสาขา', onClick: () => openDataManager('months') },
+    canDeleteData && { label: 'จัดการข้อมูลและสาขา', onClick: () => openDataManager('months') },
     canDeleteData && { label: 'ลบข้อมูล (เดือน / สาขา)', onClick: () => openDataManager('delete_data') },
-    canApproveUsers && { label: 'อนุมัติพนักงาน', badge: pendingUsersCount, onClick: () => setIsApprovalModalOpen(true) },
+    canAccessTab(currentUser, 'settings') && {
+      label: 'ตั้งค่าระบบ',
+      badge: pendingUsersCount,
+      onClick: () => navigateTab('settings'),
+    },
     { label: linkCopied ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์หน้านี้', onClick: handleCopyPageLink },
     { label: 'ออกจากระบบ', onClick: handleLogout },
   ].filter(Boolean);
-  const shownPendingCount = canApproveUsers ? pendingUsersCount : 0;
 
-  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || ['complaints', 'login_log'].includes(safeActiveTab));
+  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || ['complaints', 'login_log', 'settings'].includes(safeActiveTab));
   const mainPage = isMainPage && (
     <Suspense fallback={PAGE_LOADING}>
       {safeActiveTab === 'overview' && (
@@ -810,7 +848,15 @@ export default function App() {
       {safeActiveTab === 'excellence_annual' && (
         <AnnualExcellenceView selectedBranch={selectedBranch} onSelectBranch={handleSelectBranchState} canSync={canSync} />
       )}
-      {safeActiveTab === 'login_log' && <LoginLogView />}
+      {safeActiveTab === 'login_log' && <LoginLogView token={currentUser.token} onSignedOut={handleSignedOut} />}
+      {safeActiveTab === 'settings' && (
+        <SettingsView
+          currentUser={currentUser}
+          onSession={saveSession}
+          onSignedOut={handleSignedOut}
+          onPendingCount={setPendingUsersCount}
+        />
+      )}
       {safeActiveTab === 'complaints' && (
         <ComplaintsView
           vehicles={visibleVehicles}
@@ -856,9 +902,8 @@ export default function App() {
           selectedMonthKey={selectedMonthKey}
           onSelectMonth={handleSelectMonth}
           onPrint={(v) => setPrintVehicle(v)}
-          onOpenApprovalModal={canApproveUsers ? () => setIsApprovalModalOpen(true) : null}
-          pendingUsersCount={shownPendingCount}
-          onOpenDataManager={canManageData ? () => openDataManager('months') : null}
+          pendingUsersCount={pendingUsersCount}
+          onOpenDataManager={canDeleteData ? () => openDataManager('months') : null}
           onOpenDeleteData={canDeleteData ? () => openDataManager('delete_data') : null}
           onOpenUploadModal={canUpload ? () => setIsUploadNewMonthOpen(true) : null}
           onSync={canSync ? handleRefreshCurrentMonth : null}
@@ -889,16 +934,7 @@ export default function App() {
             />
           )}
 
-          {canApproveUsers && isApprovalModalOpen && (
-            <UserApprovalModal
-              isOpen={isApprovalModalOpen}
-              onClose={() => setIsApprovalModalOpen(false)}
-              currentAdminName={currentUser?.name}
-              onUsersChanged={() => setPendingUsersCount(getPendingUsersCount())}
-            />
-          )}
-
-          {(canManageData || canDeleteData) && isDataManagerOpen && (
+          {canDeleteData && isDataManagerOpen && (
             <AdminDataManagerModal
               isOpen={isDataManagerOpen}
               onClose={() => setIsDataManagerOpen(false)}
@@ -941,7 +977,7 @@ export default function App() {
         currentUser={currentUser}
         reportItems={reportItems}
         accountItems={accountItems}
-        pendingCount={shownPendingCount}
+        pendingCount={pendingUsersCount}
         monthPicker={
           !isMainPage && !(isSelfOnly && !isSelfDetailOpen) && (
             <div className="flex items-center">
@@ -1059,16 +1095,7 @@ export default function App() {
           />
         )}
 
-        {canApproveUsers && isApprovalModalOpen && (
-          <UserApprovalModal
-            isOpen={isApprovalModalOpen}
-            onClose={() => setIsApprovalModalOpen(false)}
-            currentAdminName={currentUser?.name}
-            onUsersChanged={() => setPendingUsersCount(getPendingUsersCount())}
-          />
-        )}
-
-        {(canManageData || canDeleteData) && isDataManagerOpen && (
+        {canDeleteData && isDataManagerOpen && (
           <AdminDataManagerModal
             isOpen={isDataManagerOpen}
             onClose={() => setIsDataManagerOpen(false)}

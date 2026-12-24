@@ -1,40 +1,46 @@
 // Centralized authentication, role-resolution, and RBAC isolation helpers
-import { isDeleteAuthorizedEmpId } from './userManagement.js';
+import { getServerConfig, isSuspended } from './server.js';
 
 export const AUTH_SESSION_VERSION = 3;
 
-const DASHBOARD_TABS = [
-  'overview',
-  'compare',
-  'person',
-  'single',
-  'kpi_board',
-  'complaints',
-  'excellence_annual',
+// Menus an admin can turn on or off per group (saved in sprinkle-server.gs, which holds the same keys)
+export const GROUP_TABS = [
+  { key: 'compare', label: 'เปรียบเทียบ' },
+  { key: 'excellence_annual', label: 'ยอดเยี่ยมประจำปี' },
+  { key: 'kpi_board', label: 'KPI 36 หัวข้อ' },
+  { key: 'complaints', label: 'ข้อร้องเรียน' },
+  { key: 'audit', label: 'ตรวจบันทึกข้อมูล' },
+];
+const BASIC_TABS = ['overview', 'person', 'single'];
+const ALL_GROUP_TABS = GROUP_TABS.map((tab) => tab.key);
+
+// Rights a main admin can give to other admins (the server checks the last three)
+export const ADMIN_PERMISSIONS = [
+  { key: 'uploadData', label: 'เพิ่มข้อมูล' },
+  { key: 'deleteData', label: 'จัดการและลบข้อมูล' },
+  { key: 'approveUsers', label: 'อนุมัติผู้ใช้' },
+  { key: 'viewLog', label: 'ดูประวัติการเข้าใช้งาน' },
+  { key: 'manageSettings', label: 'ตั้งค่าสิทธิ์กลุ่ม' },
 ];
 
 const SELF_ONLY_ACCESS = { label: 'พี่สปริงเคิล', tabs: ['single'], permissions: [], homeTab: 'single' };
 const OFFICE_ACCESS = {
   label: 'ออฟฟิศ',
-  tabs: [...DASHBOARD_TABS, 'audit'],
+  group: 'office',
+  groupTabs: ALL_GROUP_TABS,
   permissions: ['syncData', 'uploadData'],
   homeTab: 'overview',
 };
 
 // Single source of truth for what each role can open and do. Buttons are hidden (not disabled) when a
 // role lacks the tab or permission, so change access here rather than in individual components.
-//   syncData = refresh from Google Sheet, uploadData = import a month/branch file,
-//   manageData = delete/reset stored months, approveUsers = approve office registrations
+// `groupTabs` are the defaults until an admin saves other menus for the group.
 const ROLE_ACCESS = {
-  admin: {
-    label: 'แอดมิน',
-    tabs: [...DASHBOARD_TABS, 'audit', 'login_log'],
-    permissions: ['syncData', 'uploadData', 'manageData', 'approveUsers'],
-    homeTab: 'overview',
-  },
+  admin: { label: 'แอดมิน', homeTab: 'overview' },
   executive: {
     label: 'ผู้บริหาร',
-    tabs: DASHBOARD_TABS,
+    group: 'executive',
+    groupTabs: ALL_GROUP_TABS.filter((tab) => tab !== 'audit'),
     permissions: ['syncData'],
     homeTab: 'overview',
   },
@@ -44,13 +50,14 @@ const ROLE_ACCESS = {
   driver: SELF_ONLY_ACCESS,
 };
 
+/** Menus currently open to a group ('office' or 'executive') besides the basic ones. */
+export function getGroupTabs(group) {
+  return getServerConfig().groupTabs?.[group] || ROLE_ACCESS[group].groupTabs;
+}
+
 function getRoleAccess(user) {
   return (user && Object.hasOwn(ROLE_ACCESS, user.role) && ROLE_ACCESS[user.role]) || SELF_ONLY_ACCESS;
 }
-
-// SHA-256 hex digest of default admin passphrase (override in production with VITE_ADMIN_PASSWORD_HASH)
-const DEFAULT_ADMIN_PASSWORD_HASH =
-  'e37a0b593f5bbf42b453df1e29abf564fac063f9bb7baa2f2f4ed534d2b41641';
 
 export function isSelfOnlyRole(user) {
   return user?.role === 'contractor' || user?.role === 'driver';
@@ -66,10 +73,15 @@ export function isManagementRole(user) {
 }
 
 export function getAllowedTabs(user) {
-  return getRoleAccess(user).tabs;
+  if (user?.role === 'admin') {
+    return [...BASIC_TABS, ...ALL_GROUP_TABS, 'settings', ...(hasPermission(user, 'viewLog') ? ['login_log'] : [])];
+  }
+  const access = getRoleAccess(user);
+  return access.group ? [...BASIC_TABS, ...getGroupTabs(access.group)] : access.tabs;
 }
 
 export function hasPermission(user, permission) {
+  if (user?.role === 'admin') return permission === 'syncData' || Boolean(user.permissions?.includes(permission));
   return getRoleAccess(user).permissions.includes(permission);
 }
 
@@ -91,6 +103,8 @@ export function isValidSessionUser(user) {
   if (user.sessionVersion !== AUTH_SESSION_VERSION) return false;
   const empId = String(user.empId || '').trim();
   if (!empId) return false;
+  // Admin sessions from before admins had their own accounts carry no token and must sign in again
+  if (user.role === 'admin' && !user.token) return false;
   return (
     user.role === 'admin' ||
     user.role === 'executive' ||
@@ -124,113 +138,6 @@ export function resolveVehiclePositionRole(vehicle) {
   return { role: 'driver', roleLabel: 'พนักงานขับรถ' };
 }
 
-/**
- * Pure-JS SHA-256 fallback for environments without globalThis.crypto.subtle (e.g. non-HTTPS HTTP).
- */
-function sha256PureJs(ascii) {
-  const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
-  const mathPow = Math.pow;
-  const maxWord = mathPow(2, 32);
-  const lengthProperty = 'length';
-  let result = '';
-  const words = [];
-  const asciiBitLength = ascii[lengthProperty] * 8;
-  let hash = (sha256PureJs.h = sha256PureJs.h || []);
-  const k = (sha256PureJs.k = sha256PureJs.k || []);
-  let primeCounter = k[lengthProperty];
-
-  const isComposite = {};
-  for (let candidate = 2; primeCounter < 64; candidate++) {
-    if (!isComposite[candidate]) {
-      for (let i = 0; i < 313; i += candidate) {
-        isComposite[i] = candidate;
-      }
-      hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
-      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
-    }
-  }
-
-  ascii += '\x80';
-  while ((ascii[lengthProperty] % 64) - 56) ascii += '\x00';
-  for (let i = 0; i < ascii[lengthProperty]; i++) {
-    const j = ascii.charCodeAt(i);
-    if (j >> 8) return '';
-    words[i >> 2] |= j << (((3 - i) % 4) * 8);
-  }
-  words[words[lengthProperty]] = (asciiBitLength / maxWord) | 0;
-  words[words[lengthProperty]] = asciiBitLength;
-
-  for (let j = 0; j < words[lengthProperty]; ) {
-    const w = words.slice(j, (j += 16));
-    const oldHash = hash;
-    hash = hash.slice(0, 8);
-
-    for (let i = 0; i < 64; i++) {
-      const w15 = w[i - 15];
-      const w2 = w[i - 2];
-      const a = hash[0];
-      const e = hash[4];
-      const temp1 =
-        hash[7] +
-        (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
-        ((e & hash[5]) ^ (~e & hash[6])) +
-        k[i] +
-        (w[i] =
-          i < 16
-            ? w[i]
-            : (w[i - 16] +
-                (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
-                w[i - 7] +
-                (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
-              0);
-      const temp2 =
-        (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
-        ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
-
-      hash = [(temp1 + temp2) | 0].concat(hash);
-      hash[4] = (hash[4] + temp1) | 0;
-    }
-
-    for (let i = 0; i < 8; i++) {
-      hash[i] = (hash[i] + oldHash[i]) | 0;
-    }
-  }
-
-  for (let i = 0; i < 8; i++) {
-    for (let j = 3; j + 1; j--) {
-      const b = (hash[i] >> (j * 8)) & 255;
-      result += (b < 16 ? 0 : '') + b.toString(16);
-    }
-  }
-  return result;
-}
-
-export async function computeSha256Hex(text) {
-  const input = String(text ?? '');
-  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
-    try {
-      const encoded = new TextEncoder().encode(input);
-      const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    } catch {
-      // Fall through to pure JS implementation
-    }
-  }
-  const utf8Bytes = unescape(encodeURIComponent(input));
-  return sha256PureJs(utf8Bytes);
-}
-
-export async function verifyAdminPassword(password) {
-  if (!password) return false;
-  const expectedHash =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ADMIN_PASSWORD_HASH) ||
-    DEFAULT_ADMIN_PASSWORD_HASH;
-  const digest = await computeSha256Hex(String(password));
-  return digest === String(expectedHash).trim().toLowerCase();
-}
-
 function* iterateMonthVehicleListsLazily(currentVehicles = [], allMonths = [], parseCSVFn) {
   if (Array.isArray(currentVehicles) && currentVehicles.length > 0) {
     yield currentVehicles;
@@ -251,6 +158,34 @@ function* iterateMonthVehicleListsLazily(currentVehicles = [], allMonths = [], p
   }
 }
 
+export function toOfficeSession({ empId, fullName, name, position, branch, role }) {
+  return {
+    role: role === 'executive' ? 'executive' : 'office',
+    empId,
+    name: fullName || name,
+    title: `${position || 'เจ้าหน้าที่จัดการ'} (${branch || 'สนญ.'})`,
+    branch,
+    sessionVersion: AUTH_SESSION_VERSION,
+  };
+}
+
+export function toAdminSession({ token, admin }) {
+  return {
+    role: 'admin',
+    empId: admin.empId,
+    name: admin.name,
+    title: admin.isMain ? 'แอดมินหลัก' : '',
+    isMain: admin.isMain,
+    permissions: admin.permissions,
+    token,
+    sessionVersion: AUTH_SESSION_VERSION,
+  };
+}
+
+/** Office and executive accounts can be suspended by an admin; drivers always keep access to their own page. */
+export const isSuspendedUser = (user) =>
+  isManagementRole(user) && user.role !== 'admin' && isSuspended(user.empId);
+
 /**
  * Resolves login strictly by Employee ID (`empId`), NEVER by `carCode` and NEVER via weak hardcoded backdoors.
  * Checks already-parsed `currentVehicles` FIRST (0ms, zero CSV re-parse) before lazily scanning older months.
@@ -259,8 +194,7 @@ export function resolveLoginCredential({
   inputId,
   currentVehicles = [],
   allMonths = [],
-  findRegisteredUserFn,
-  isStrictModeFn,
+  officeUser = null,
   parseCSVFn,
 }) {
   const query = String(inputId || '').trim();
@@ -273,50 +207,10 @@ export function resolveLoginCredential({
     return { status: 'require_admin_password' };
   }
 
-  // 1. Registered / Office staff check
-  if (typeof findRegisteredUserFn === 'function') {
-    const registered = findRegisteredUserFn(query);
-    if (registered) {
-      if (registered.status === 'pending') {
-        return {
-          status: 'error',
-          message: `⚠️ รหัสพนักงาน ${registered.empId} อยู่ระหว่างรอแอดมินอนุมัติการเข้าใช้งาน (ตำแหน่ง: ${registered.position || 'ออฟฟิศ'}) กรุณาติดต่อผู้ดูแลระบบ`,
-        };
-      }
-      if (registered.status === 'rejected') {
-        return {
-          status: 'error',
-          message: `❌ คำขอลงทะเบียนไม่ผ่านการอนุมัติ: ${registered.rejectReason || 'กรุณาติดต่อผู้ดูแลระบบ'}`,
-        };
-      }
-      if (registered.status === 'approved') {
-        return {
-          status: 'ok',
-          user: {
-            role: registered.role === 'executive' ? 'executive' : 'office',
-            empId: registered.empId,
-            name: registered.fullName,
-            title: `${registered.position || 'เจ้าหน้าที่จัดการ'} (${registered.branch || 'สนญ.'})`,
-            branch: registered.branch,
-            canUpload: registered.canUpload !== false,
-            canDelete: registered.canDelete === true || isDeleteAuthorizedEmpId(registered.empId),
-            sessionVersion: AUTH_SESSION_VERSION,
-          },
-        };
-      }
-    }
-  }
+  // 1. Office staff on the roster, or approved by an admin
+  if (officeUser) return { status: 'ok', user: toOfficeSession(officeUser) };
 
-  // 2. Strict Mode gate
-  if (typeof isStrictModeFn === 'function' && isStrictModeFn()) {
-    return {
-      status: 'error',
-      message:
-        '🔒 ระบบเปิดโหมดความปลอดภัยเข้มงวด: รหัสนี้ยังไม่ได้รับการอนุมัติจากแอดมิน กรุณากดปุ่ม "สมัครเข้าใช้งานสำหรับพนักงาน สำหรับออฟฟิศที่เข้าจัดการ"',
-    };
-  }
-
-  // 3. Check current vehicles first (instant, 0 CSV parses), then scan older months lazily only if not found
+  // 2. Check current vehicles first (instant, 0 CSV parses), then scan older months lazily only if not found
   const matchSupervisorInList = (list) => {
     const sup = list.find(
       (v) =>

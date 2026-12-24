@@ -38,7 +38,7 @@ import {
   setSelectedMonthKey,
   syncMultiBranchMonthFromSheets
 } from '../utils/monthStorage';
-import { canUserDeleteData, isDeleteAuthorizedEmpId } from '../utils/userManagement';
+import { hasPermission } from '../utils/authHelpers';
 
 export default function AdminDataManagerModal({
   isOpen,
@@ -61,11 +61,7 @@ export default function AdminDataManagerModal({
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Delete permission & state
-  const isUserAuthorizedToDelete = canUserDeleteData(currentUser);
-  const [unlockedWithCode, setUnlockedWithCode] = useState(false);
-  const [deletePasscode, setDeletePasscode] = useState('');
-  const [passcodeError, setPasscodeError] = useState('');
-  const canDelete = isUserAuthorizedToDelete || unlockedWithCode;
+  const canDelete = hasPermission(currentUser, 'deleteData');
 
   // Delete selection state
   const [deleteTargetType, setDeleteTargetType] = useState('month'); // 'month' | 'branch'
@@ -80,13 +76,9 @@ export default function AdminDataManagerModal({
     if (isOpen) {
       setActiveTab(initialTab || 'months');
       setPendingConfirm(null);
-      setPasscodeError('');
-      setDeletePasscode('');
       setSelectedMonthsToDelete([]);
       setSelectedBranchesToDelete([]);
       setBranchTargetMonthKey(currentMonthKey || '');
-    } else {
-      setUnlockedWithCode(false);
     }
   }, [isOpen, initialTab, currentMonthKey]);
 
@@ -229,18 +221,6 @@ export default function AdminDataManagerModal({
     }
   };
 
-  const handleUnlockDelete = (e) => {
-    e.preventDefault();
-    setPasscodeError('');
-    if (isDeleteAuthorizedEmpId(deletePasscode)) {
-      setUnlockedWithCode(true);
-      setDeletePasscode('');
-      showNotice('ยืนยันสิทธิ์ลบข้อมูลด้วยรหัส 171938 สำเร็จแล้ว', 'success');
-    } else {
-      setPasscodeError('รหัสไม่ถูกต้อง — เฉพาะรหัส 171938 เท่านั้นที่มีสิทธิ์ลบข้อมูล');
-    }
-  };
-
   const toggleMonthSelection = (mKey) => {
     setSelectedMonthsToDelete(prev =>
       prev.includes(mKey) ? prev.filter(k => k !== mKey) : [...prev, mKey]
@@ -256,7 +236,7 @@ export default function AdminDataManagerModal({
   const requestDeleteSingleMonth = (m) => {
     if (!canDelete) {
       setActiveTab('delete_data');
-      showNotice('เฉพาะรหัส 171938 เท่านั้นที่มีสิทธิ์ลบข้อมูล', 'error');
+      showNotice('บัญชีนี้ไม่มีสิทธิ์ลบข้อมูล', 'error');
       return;
     }
     setPendingConfirm({
@@ -282,7 +262,7 @@ export default function AdminDataManagerModal({
   const requestDeleteSingleBranchInCurrentMonth = (branchName, vehicleCount) => {
     if (!canDelete) {
       setActiveTab('delete_data');
-      showNotice('เฉพาะรหัส 171938 เท่านั้นที่มีสิทธิ์ลบข้อมูล', 'error');
+      showNotice('บัญชีนี้ไม่มีสิทธิ์ลบข้อมูล', 'error');
       return;
     }
     const targetMonth = monthsList.find(m => m.key === currentMonthKey);
@@ -401,12 +381,12 @@ export default function AdminDataManagerModal({
                 </span>
                 {canDelete && (
                   <span className="px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-200 font-bold text-[10px] border border-rose-400/30">
-                    สิทธิ์ลบข้อมูล: 171938
+                    มีสิทธิ์ลบข้อมูล
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                จัดการฐานข้อมูลจากแผ่นงานรายเดือน {oldestMonthKey} – {latestMonthKey} (รองรับการลบตามเดือน/สาขาโดยรหัส 171938)
+                จัดการฐานข้อมูลจากแผ่นงานรายเดือน {oldestMonthKey} – {latestMonthKey}
               </p>
             </div>
           </div>
@@ -655,11 +635,11 @@ export default function AdminDataManagerModal({
                           <span className="hidden sm:inline">+ รวมสาขา</span>
                         </button>
 
-                        {/* Delete month (authorized ID 171938) */}
+                        {/* Delete month  */}
                         {canDelete && (
                           <button
                             onClick={() => requestDeleteSingleMonth(m)}
-                            title="ลบข้อมูลเดือนนี้ (สิทธิ์รหัส 171938)"
+                            title="ลบข้อมูลเดือนนี้"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -776,58 +756,10 @@ export default function AdminDataManagerModal({
             </div>
           )}
 
-          {/* TAB 3: DELETE DATA BY MONTH OR BRANCH (AUTHORIZED 171938) */}
+          {/* TAB 3: DELETE DATA BY MONTH OR BRANCH */}
           {activeTab === 'delete_data' && (
             <div className="space-y-4">
-              {!canDelete ? (
-                <div className="max-w-md mx-auto my-4 bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-                    <Lock className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="font-bold text-base text-slate-900">
-                      จำกัดสิทธิ์การลบข้อมูลเฉพาะรหัส 171938
-                    </h3>
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      บัญชีปัจจุบัน ({currentUser?.empId || '-'} • {currentUser?.name || 'ผู้ใช้งาน'}) ยังไม่มีสิทธิ์ลบข้อมูลรายเดือนหรือรายสาขา กรุณากรอกรหัสสิทธิ์ <strong>171938</strong> เพื่อปลดล็อก หรือเข้าสู่ระบบด้วยรหัสพนักงาน 171938
-                    </p>
-                  </div>
-
-                  {passcodeError && (
-                    <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-semibold flex items-center gap-1.5 text-left">
-                      <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
-                      <span>{passcodeError}</span>
-                    </div>
-                  )}
-
-                  <form onSubmit={handleUnlockDelete} className="space-y-3 text-left">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        รหัสพนักงานที่มีสิทธิ์ลบข้อมูล
-                      </label>
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        placeholder="กรอกรหัส 171938"
-                        value={deletePasscode}
-                        onChange={(e) => {
-                          setDeletePasscode(e.target.value);
-                          setPasscodeError('');
-                        }}
-                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 font-mono tracking-widest"
-                        autoFocus
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>ยืนยันสิทธิ์ลบข้อมูล</span>
-                    </button>
-                  </form>
-                </div>
-              ) : (
+              {canDelete && (
                 <>
                   {/* Authorized Identity Banner */}
                   <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -837,12 +769,10 @@ export default function AdminDataManagerModal({
                       </div>
                       <div>
                         <strong className="block text-emerald-950">
-                          เปิดสิทธิ์ลบข้อมูลแล้ว (รหัส 171938)
+                          เปิดสิทธิ์ลบข้อมูลแล้ว
                         </strong>
                         <span className="text-[11px] text-emerald-700">
-                          {isUserAuthorizedToDelete
-                            ? `ผู้ใช้งาน: ${currentUser?.name || 'นาย วุฒิชัย จีปน'} (รหัส ${currentUser?.empId})`
-                            : 'ปลดล็อกสิทธิ์การลบข้อมูลชั่วคราวสำหรับเซสชันนี้'}
+                          ผู้ใช้งาน: {currentUser.name} (รหัส {currentUser.empId})
                         </span>
                       </div>
                     </div>

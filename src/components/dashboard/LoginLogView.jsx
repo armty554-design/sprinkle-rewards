@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { fetchLoginLog, isLoginLogReady } from '../../utils/loginLog';
-import { Card, EmptyState, KeyFigures, PageHeading, SelectField } from './ui';
+import { callServer, describeServerError } from '../../utils/server';
+import { Card, EmptyState, INPUT, KeyFigures, LoadError, PageHeading, SelectField, formatTime } from './ui';
 
-const VIEW_KEY = 'sprinkle_login_log_key';
 const PAGE_SIZE = 50;
 const DAY = 24 * 60 * 60 * 1000;
 const PERIODS = [
@@ -11,15 +10,8 @@ const PERIODS = [
   { value: '30', label: '30 วันล่าสุด' },
   { value: 'all', label: 'ทั้งหมด' },
 ];
-const ERRORS = {
-  wrong_key: 'รหัสดูประวัติไม่ถูกต้อง',
-  key_not_set: 'ยังไม่ได้ตั้งรหัสดูประวัติใน Google Sheet',
-};
-const FIELD = 'w-full min-h-11 px-3 rounded-lg border border-edge bg-white text-base text-ink placeholder:text-mut';
 
-const timeFormat = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' });
-const formatTime = (time) => (Number.isNaN(Date.parse(time)) ? time : timeFormat.format(new Date(time)));
 
 function isWithin(time, period) {
   if (period === 'all') return true;
@@ -27,8 +19,7 @@ function isWithin(time, period) {
   return !Number.isNaN(Date.parse(time)) && dayFormat.format(new Date(time)) >= firstDay;
 }
 
-export default function LoginLogView() {
-  const [viewKey, setViewKey] = useState(() => sessionStorage.getItem(VIEW_KEY) || '');
+export default function LoginLogView({ token, onSignedOut }) {
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -37,27 +28,19 @@ export default function LoginLogView() {
   const [query, setQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  const load = async (key) => {
+  const load = async () => {
     setIsLoading(true);
     setError('');
-    try {
-      const result = await fetchLoginLog(key);
-      if (result.ok) {
-        sessionStorage.setItem(VIEW_KEY, key);
-        setEntries(result.entries);
-      } else {
-        sessionStorage.removeItem(VIEW_KEY);
-        setError(ERRORS[result.error] || 'เปิดประวัติไม่สำเร็จ');
-      }
-    } catch {
-      setError('เชื่อมต่อ Google Sheet ไม่ได้ ลองใหม่อีกครั้ง');
-    }
+    const result = await callServer('listLog', { token });
     setIsLoading(false);
+    if (result.ok) setEntries(result.entries);
+    else if (result.error === 'signed_out') onSignedOut();
+    else setError(describeServerError(result.error));
   };
 
   useEffect(() => {
-    if (isLoginLogReady && viewKey) load(viewKey);
-    // Only on opening the page, with the key remembered for this browser tab
+    load();
+    // Only on opening the page; "โหลดใหม่" fetches again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -73,45 +56,12 @@ export default function LoginLogView() {
   const roles = useMemo(() => [...new Set((entries || []).map((e) => e.role))].filter(Boolean).sort(), [entries]);
   const countPeople = (list) => new Set(list.map((e) => e.empId)).size;
 
-  if (!isLoginLogReady) {
-    return (
-      <div className="space-y-4 md:space-y-6">
-        <PageHeading eyebrow="เฉพาะแอดมิน" title="ประวัติการเข้าใช้งาน" />
-        <EmptyState title="ยังไม่เริ่มบันทึก">
-          ต้องเชื่อม Google Sheet สำหรับเก็บประวัติก่อน ดูวิธีในคู่มือ หัวข้อประวัติการเข้าใช้งาน
-        </EmptyState>
-      </div>
-    );
-  }
-
   if (!entries) {
     return (
       <div className="space-y-4 md:space-y-6">
         <PageHeading eyebrow="เฉพาะแอดมิน" title="ประวัติการเข้าใช้งาน" />
-        <Card className="max-w-md">
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              load(viewKey);
-            }}
-          >
-            <label className="flex flex-col gap-1 text-sm text-mut">
-              รหัสดูประวัติ
-              <input
-                type="password"
-                autoComplete="off"
-                required
-                value={viewKey}
-                onChange={(e) => setViewKey(e.target.value)}
-                className={FIELD}
-              />
-            </label>
-            {error && <p role="alert" className="text-warn font-semibold">{error}</p>}
-            <button type="submit" disabled={isLoading} className="w-full min-h-11 rounded-lg bg-ink text-white font-semibold cursor-pointer">
-              {isLoading ? 'กำลังเปิด' : 'เปิดประวัติ'}
-            </button>
-          </form>
+        <Card>
+          {error ? <LoadError message={error} onRetry={load} /> : <p className="text-mut">กำลังเปิดประวัติ</p>}
         </Card>
       </div>
     );
@@ -133,12 +83,12 @@ export default function LoginLogView() {
         </SelectField>
         <label className="flex flex-col gap-1 text-sm text-mut max-md:basis-full md:w-56">
           ค้นหา
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ชื่อ รหัส หรือสาขา" className={FIELD} />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ชื่อ รหัส หรือสาขา" className={INPUT} />
         </label>
         <button
           type="button"
           disabled={isLoading}
-          onClick={() => load(viewKey)}
+          onClick={load}
           className="self-end min-h-11 px-4 rounded-lg border border-edge bg-white font-semibold cursor-pointer hover:bg-ground"
         >
           {isLoading ? 'กำลังโหลด' : 'โหลดใหม่'}

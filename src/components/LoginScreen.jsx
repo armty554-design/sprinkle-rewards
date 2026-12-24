@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Truck, 
   ArrowRight, 
@@ -9,56 +9,25 @@ import {
   Clock, 
   Building2,
   Briefcase,
-  BadgeCheck,
   Lock
 } from 'lucide-react';
-import { 
-  registerOfficeUser, 
-  findRegisteredUser, 
-  isStrictModeEnabled,
-  OFFICE_BRANCH_LIST,
-  OFFICE_POSITION_LIST
-} from '../utils/userManagement';
+import { findOfficeUser, OFFICE_BRANCH_LIST, OFFICE_POSITION_LIST } from '../utils/userManagement';
 import { getCachedParsedMonth } from '../utils/parser';
-import {
-  AUTH_SESSION_VERSION,
-  resolveLoginCredential,
-  verifyAdminPassword,
-} from '../utils/authHelpers';
+import { isSuspendedUser, resolveLoginCredential, toOfficeSession } from '../utils/authHelpers';
+import { callServer, describeServerError, isApprovedOnServer, refreshServerConfig } from '../utils/server';
+import AdminLogin from './settings/AdminLogin';
 
-const STORAGE_ADMIN_LOCKOUT = 'sprinkle_admin_lockout';
+const SUSPENDED_MESSAGE = 'บัญชีนี้ถูกระงับการเข้าใช้งาน กรุณาติดต่อแอดมิน';
 
-function readAdminLockout() {
-  try {
-    const raw = localStorage.getItem(STORAGE_ADMIN_LOCKOUT);
-    if (!raw) return { failedCount: 0, lockedUntil: 0 };
-    const parsed = JSON.parse(raw);
-    return {
-      failedCount: Number(parsed?.failedCount) || 0,
-      lockedUntil: Number(parsed?.lockedUntil) || 0,
-    };
-  } catch {
-    return { failedCount: 0, lockedUntil: 0 };
-  }
-}
-
-function writeAdminLockout(state) {
-  try {
-    if (!state.failedCount && !state.lockedUntil) {
-      localStorage.removeItem(STORAGE_ADMIN_LOCKOUT);
-    } else {
-      localStorage.setItem(STORAGE_ADMIN_LOCKOUT, JSON.stringify(state));
-    }
-  } catch {
-    // Ignore storage write error
-  }
+function describeRequest({ status, reason }) {
+  if (status === 'pending') return 'คำขอของรหัสนี้รอแอดมินอนุมัติอยู่';
+  return `คำขอของรหัสนี้ไม่ผ่านการอนุมัติ${reason ? `: ${reason}` : ''} กรุณาติดต่อแอดมิน`;
 }
 
 export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, currentMonthLabel }) {
   const [mode, setMode] = useState('login'); // 'login', 'admin_auth', 'register', 'success'
   const [inputId, setInputId] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminLockout, setAdminLockout] = useState(() => readAdminLockout());
+  const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
   
   // Registration Form State (Office Management: รหัส, ชื่อ-นามสกุล, ตำแหน่ง, สาขา)
@@ -68,83 +37,62 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
   const [regBranch, setRegBranch] = useState('บางพลี');
   const [registeredUserObj, setRegisteredUserObj] = useState(null);
 
+  // Another person may have been approved or suspended since the page was opened
+  useEffect(() => {
+    refreshServerConfig();
+  }, []);
+
   // Do NOT auto-fill fullName/position/branch from office roster to prevent unauthenticated employee ID enumeration
   const handleEmpIdChange = (val) => {
     setRegEmpId(val);
   };
 
-  const handleLoginSubmit = (e) => {
+  const findRequest = async (empId) => {
+    setIsBusy(true);
+    const result = await callServer('lookup', { empId });
+    setIsBusy(false);
+    return result;
+  };
+
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const empId = inputId.trim();
+    const officeUser = findOfficeUser(empId);
+
+    // Approved by an admin: office access, even for someone who also appears as a driver
+    if (!officeUser && isApprovedOnServer(empId)) {
+      const { user } = await findRequest(empId);
+      if (user?.status === 'approved') {
+        onLogin(toOfficeSession(user));
+        return;
+      }
+    }
 
     const result = resolveLoginCredential({
       inputId,
+      officeUser,
       currentVehicles: vehicles,
       allMonths,
-      findRegisteredUserFn: findRegisteredUser,
-      isStrictModeFn: isStrictModeEnabled,
       parseCSVFn: getCachedParsedMonth,
     });
-
     if (result.status === 'require_admin_password') {
-      setAdminPassword('');
       setMode('admin_auth');
       return;
     }
-
     if (result.status === 'ok') {
-      onLogin(result.user);
+      if (isSuspendedUser(result.user)) setError(SUSPENDED_MESSAGE);
+      else onLogin(result.user);
       return;
     }
 
-    setError(result.message || 'ไม่พบรหัสพนักงานนี้ในระบบ');
+    // Unknown here: it may be a request that was sent or approved a moment ago
+    const { user } = empId ? await findRequest(empId) : {};
+    if (user?.status === 'approved') onLogin(toOfficeSession(user));
+    else setError(user ? describeRequest(user) : result.message);
   };
 
-  const handleAdminPasswordSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-
-    const currentLock = readAdminLockout();
-    const now = Date.now();
-    if (currentLock.lockedUntil > now) {
-      setAdminLockout(currentLock);
-      const waitSec = Math.ceil((currentLock.lockedUntil - now) / 1000);
-      setError(`ลองผิดเกินกำหนด กรุณารอ ${waitSec} วินาทีแล้วลองใหม่อีกครั้ง`);
-      return;
-    }
-
-    const ok = await verifyAdminPassword(adminPassword);
-    if (!ok) {
-      const nextCount = currentLock.failedCount + 1;
-      if (nextCount >= 5) {
-        // Progressive persistent lockout: 60s at 5 failures, 5 minutes at 10+ failures
-        const lockDurationMs = nextCount >= 10 ? 5 * 60_000 : 60_000;
-        const nextState = { failedCount: nextCount, lockedUntil: Date.now() + lockDurationMs };
-        writeAdminLockout(nextState);
-        setAdminLockout(nextState);
-        setError(`กรอกรหัสผ่านผู้ดูแลระบบไม่ถูกต้องเกินกำหนด ระบบระงับการลองชั่วคราว ${Math.round(lockDurationMs / 1000)} วินาที`);
-      } else {
-        const nextState = { failedCount: nextCount, lockedUntil: 0 };
-        writeAdminLockout(nextState);
-        setAdminLockout(nextState);
-        setError(`รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง (เหลือโอกาสอีก ${5 - (nextCount % 5)} ครั้ง)`);
-      }
-      return;
-    }
-
-    const cleared = { failedCount: 0, lockedUntil: 0 };
-    writeAdminLockout(cleared);
-    setAdminLockout(cleared);
-    onLogin({
-      role: 'admin',
-      empId: 'ADMIN',
-      name: 'ผู้ดูแลระบบสาขา',
-      title: 'ผู้จัดการ / แอดมิน',
-      sessionVersion: AUTH_SESSION_VERSION,
-    });
-  };
-
-  const handleRegisterSubmit = (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -165,19 +113,19 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
       return;
     }
 
-    const res = registerOfficeUser({
-      empId: regEmpId,
-      fullName: regFullName,
-      position: regPosition,
-      branch: regBranch
-    });
-
-    if (!res.success) {
-      setError(res.message);
+    const request = { empId: regEmpId.trim(), name: regFullName.trim(), position: regPosition, branch: regBranch };
+    if (findOfficeUser(request.empId)) {
+      setError(describeServerError('already_approved'));
       return;
     }
-
-    setRegisteredUserObj(res.user);
+    setIsBusy(true);
+    const result = await callServer('register', request);
+    setIsBusy(false);
+    if (!result.ok) {
+      setError(describeServerError(result.error));
+      return;
+    }
+    setRegisteredUserObj(request);
     setMode('success');
   };
 
@@ -241,9 +189,10 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
 
               <button
                 type="submit"
+                disabled={isBusy}
                 className="w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-sky-500/25 active:scale-[0.99] cursor-pointer"
               >
-                <span>เข้าสู่ระบบ</span>
+                <span>{isBusy ? 'กำลังตรวจสอบ' : 'เข้าสู่ระบบ'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -270,64 +219,30 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
               <UserPlus className="w-4 h-4 text-sky-500 shrink-0" />
               <span>สมัครเข้าใช้งานสำหรับพนักงาน สำหรับออฟฟิศที่เข้าจัดการ</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('admin_auth');
+                setError('');
+              }}
+              className="mt-2 w-full min-h-11 px-4 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>เข้าสู่ระบบแอดมิน</span>
+            </button>
           </>
         )}
 
         {/* 1B. ADMIN PASSWORD CHALLENGE MODE */}
         {mode === 'admin_auth' && (
-          <>
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">ยืนยันตัวตนผู้ดูแลระบบ</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  กรุณากรอกรหัสผ่านผู้ดูแลระบบเพื่อเข้าใช้งานสิทธิ์ Admin
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setAdminPassword('');
-                  setError('');
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                title="กลับหน้าเข้าสู่ระบบ"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAdminPasswordSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  รหัสผ่านผู้ดูแลระบบ (Admin Password)
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    placeholder="กรอกรหัสผ่านผู้ดูแลระบบ"
-                    value={adminPassword}
-                    onChange={(e) => {
-                      setAdminPassword(e.target.value);
-                      setError('');
-                    }}
-                    className="w-full pl-10 pr-4 py-3 text-sm rounded-xl border border-slate-200 focus:outline-hidden focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 font-medium tracking-wide placeholder:font-normal placeholder:text-slate-400"
-                    autoFocus
-                    required
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.99] cursor-pointer"
-              >
-                <span>ยืนยันและเข้าสู่ระบบ</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          </>
+          <AdminLogin
+            onLogin={onLogin}
+            onBack={() => {
+              setMode('login');
+              setInputId('');
+              setError('');
+            }}
+          />
         )}
 
         {/* 2. REGISTER MODE (เฉพาะ: รหัส, ชื่อ, นามสกุล, ตำแหน่ง, สาขา) */}
@@ -444,9 +359,11 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
                 </button>
                 <button
                   type="submit"
+                  disabled={isBusy}
+                disabled={isBusy}
                   className="w-2/3 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/25 transition-all cursor-pointer"
                 >
-                  <span>ส่งคำขอสมัคร</span>
+                  <span>{isBusy ? 'กำลังส่ง' : 'ส่งคำขอสมัคร'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -477,7 +394,7 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">ชื่อ - นามสกุล:</span>
-                <strong className="text-slate-800">{registeredUserObj.fullName}</strong>
+                <strong className="text-slate-800">{registeredUserObj.name}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">ตำแหน่ง:</span>
@@ -486,10 +403,6 @@ export default function LoginScreen({ vehicles = [], allMonths = [], onLogin, cu
               <div className="flex justify-between">
                 <span className="text-slate-400">สาขา:</span>
                 <strong className="text-slate-800">{registeredUserObj.branch}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">ยื่นคำขอเมื่อ:</span>
-                <span className="text-slate-700">{registeredUserObj.registeredAt}</span>
               </div>
             </div>
 

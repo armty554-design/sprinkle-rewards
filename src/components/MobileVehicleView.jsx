@@ -17,7 +17,7 @@ import {
   LogOut,
   Menu,
   Printer,
-  ShieldCheck,
+  Settings,
   Trash2,
   ArrowUpDown,
   MessageSquareWarning,
@@ -56,12 +56,13 @@ const PAGE_TITLES = {
   excellence: 'ยอดเยี่ยมประจำปี',
   complaints: 'ข้อร้องเรียน',
   login_log: 'ประวัติการเข้าใช้งาน',
+  settings: 'ตั้งค่าระบบ',
   audit: 'ตรวจบันทึกข้อมูล',
   more: 'เพิ่มเติม',
 };
 
 // Pages shared with the desktop dashboard; each has its own month field
-const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints', 'login_log'];
+const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints', 'login_log', 'settings'];
 
 const LOADING = <div className="py-12 text-center text-[#51647A]">กำลังโหลดข้อมูล...</div>;
 
@@ -110,7 +111,6 @@ export default function MobileVehicleView({
   selectedMonthKey,
   onSelectMonth,
   onPrint,
-  onOpenApprovalModal,
   pendingUsersCount = 0,
   onOpenDataManager,
   onOpenDeleteData,
@@ -449,9 +449,15 @@ export default function MobileVehicleView({
         {mobileTab === 'more' && (
           <div className="space-y-5">
             <div className={`${CARD} overflow-hidden`}>
-              <MenuButton icon={ArrowUpDown} label="เปรียบเทียบ 2 เดือน" onClick={() => setMobileTab('compare')} />
-              <MenuButton icon={Trophy} label="ยอดเยี่ยมประจำปี" onClick={() => setMobileTab('excellence')} />
-              <MenuButton icon={MessageSquareWarning} label="ข้อร้องเรียน" onClick={() => setMobileTab('complaints')} />
+              {canAccessTab(currentUser, 'compare') && (
+                <MenuButton icon={ArrowUpDown} label="เปรียบเทียบ 2 เดือน" onClick={() => setMobileTab('compare')} />
+              )}
+              {canAccessTab(currentUser, 'excellence_annual') && (
+                <MenuButton icon={Trophy} label="ยอดเยี่ยมประจำปี" onClick={() => setMobileTab('excellence')} />
+              )}
+              {canAccessTab(currentUser, 'complaints') && (
+                <MenuButton icon={MessageSquareWarning} label="ข้อร้องเรียน" onClick={() => setMobileTab('complaints')} />
+              )}
               {canAccessTab(currentUser, 'audit') && (
                 <MenuButton icon={ClipboardCheck} label="ตรวจบันทึกข้อมูล" onClick={() => setMobileTab('audit')} />
               )}
@@ -463,8 +469,8 @@ export default function MobileVehicleView({
               )}
               {onOpenUploadModal && <MenuButton icon={Upload} label="เพิ่มเดือน" onClick={onOpenUploadModal} />}
               {onOpenDataManager && <MenuButton icon={Database} label="จัดการข้อมูลและสาขา" onClick={onOpenDataManager} />}
-              {onOpenApprovalModal && (
-                <MenuButton icon={ShieldCheck} label="อนุมัติพนักงานออฟฟิศ" onClick={onOpenApprovalModal} badge={pendingUsersCount} />
+              {canAccessTab(currentUser, 'settings') && (
+                <MenuButton icon={Settings} label="ตั้งค่าระบบ" onClick={() => setMobileTab('settings')} badge={pendingUsersCount} />
               )}
               {onOpenDeleteData && <MenuButton icon={Trash2} label="ลบข้อมูล (เดือน / สาขา)" onClick={onOpenDeleteData} />}
             </div>

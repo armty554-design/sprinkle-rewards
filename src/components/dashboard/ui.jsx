@@ -1,6 +1,34 @@
 import React from 'react';
 import { PASS_PERCENT, describeMonth, formatScore } from '../../utils/dashboardData';
 
+export const INPUT = 'w-full min-h-11 px-3 rounded-lg border border-edge bg-white text-base text-ink placeholder:text-mut';
+export const PRIMARY_BUTTON =
+  'min-h-11 px-4 rounded-lg bg-ink text-white font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-default';
+export const PLAIN_BUTTON =
+  'min-h-11 px-4 rounded-lg border border-edge bg-white font-semibold cursor-pointer hover:bg-ground disabled:opacity-60 disabled:cursor-default';
+
+const timeFormat = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
+export const formatTime = (time) => (Number.isNaN(Date.parse(time)) ? time : timeFormat.format(new Date(time)));
+
+export function TextField({ label, value, onChange, note, ...inputProps }) {
+  return (
+    <label className="flex flex-col gap-1 text-sm text-mut">
+      {label}
+      <input value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} {...inputProps} />
+      {note && <span>{note}</span>}
+    </label>
+  );
+}
+
+export function LoadError({ message, onRetry }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3">
+      <p className="text-warn font-semibold">{message}</p>
+      <button type="button" onClick={onRetry} className={PLAIN_BUTTON}>ลองใหม่</button>
+    </div>
+  );
+}
+
 export function PageHeading({ eyebrow, title, children }) {
   return (
     <div className="flex flex-col-reverse md:flex-row md:flex-wrap md:items-end md:justify-between gap-4 md:gap-5">
