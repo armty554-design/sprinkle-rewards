@@ -12,6 +12,7 @@ export const VALID_TABS = [
   'audit',
   'excellence_annual',
   'login_log',
+  'auto_pull',
   'settings',
 ];
 
@@ -35,6 +36,7 @@ export const VALID_MOBILE_TABS = [
   'complaints',
   'audit',
   'login_log',
+  'auto_pull',
   'settings',
 ];
 
@@ -46,6 +48,7 @@ const MOBILE_PAGE_BY_TAB = {
   complaints: 'complaints',
   audit: 'audit',
   login_log: 'login_log',
+  auto_pull: 'auto_pull',
   settings: 'settings',
 };
 

@@ -21,6 +21,10 @@ const ERRORS = {
   too_many_requests: 'มีคำขอรออนุมัติจำนวนมาก กรุณาติดต่อแอดมิน',
   forbidden: 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้',
   not_found: 'ไม่พบรายการนี้ อาจถูกลบไปแล้ว',
+  report_not_set_up: 'ยังไม่ได้ใส่รหัสเข้าเว็บรายงานใน Apps Script (ดูคู่มือหัวข้อ 4.7)',
+  report_login_failed: 'เข้าเว็บรายงานไม่ได้ รหัสอาจถูกเปลี่ยน กรุณาแก้ใน Apps Script (ดูคู่มือหัวข้อ 4.7)',
+  report_unavailable: 'เว็บรายงานไม่ตอบ กรุณาลองใหม่อีกครั้ง',
+  bad_exempt_dates: 'กรุณาใส่วันยกเว้น KPI ให้ครบทั้งวันเริ่มและวันสิ้นสุด',
   signed_out: 'หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่',
   // The script answers this for actions it does not know, which means an older copy is still deployed
   bad_request: 'Apps Script ยังเป็นเวอร์ชันเก่า กรุณาวางโค้ดใหม่แล้วเลือก "เวอร์ชันใหม่"',

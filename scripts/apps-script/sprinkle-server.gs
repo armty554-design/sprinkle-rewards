@@ -29,6 +29,8 @@ const GROUP_TABS = {
 
 const LOG = { name: 'ประวัติการเข้าใช้งาน', headers: ['เวลา', 'เหตุการณ์', 'รหัสพนักงาน', 'ชื่อ', 'กลุ่มผู้ใช้', 'สาขา', 'อุปกรณ์'] };
 const USERS = { name: 'ผู้ใช้ออฟฟิศ', headers: ['รหัสพนักงาน', 'ชื่อ', 'ตำแหน่ง', 'สาขา', 'สถานะ', 'วันที่สมัคร', 'วันที่พิจารณา', 'ผู้พิจารณา', 'เหตุผล'] };
+const ON_TIME_HEADERS = ['เบอร์รถ', 'งานที่ทำรายการผ่าน tablet', 'จัดส่งตรงเวลา', '% จัดส่งตรงเวลา', 'ยกเว้นตั้งแต่', 'ยกเว้นถึง', 'ดึงเมื่อ', 'ผู้ดึง'];
+const onTimeTable = (monthKey) => ({ name: '1.1_' + monthKey, headers: ON_TIME_HEADERS });
 const CHANGES = { name: 'ประวัติการตั้งค่า', headers: ['เวลา', 'ผู้แก้ไข', 'รายการ'] };
 
 const MAX_ROWS_RETURNED = 2000;
@@ -37,6 +39,10 @@ const MIN_PASSWORD_LENGTH = 6;
 const SESSION_DAYS = 7;
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_SECONDS = 300;
+const MAX_CARS = 900; // A new sheet has 1,000 rows
+const REPORT_SITE = 'https://customreport.sprinkle-th.work';
+const ON_TIME_REPORT = 'delivery_on_time_car_code';
+const CARS_PER_REPORT = 6; // The report form has six car-code boxes; each matches every car starting with that text
 const EMP_ID = /^[A-Za-z0-9_-]{2,20}$/;
 
 // Actions anyone can call. Everything else needs a signed-in admin.
@@ -46,6 +52,9 @@ const ADMIN_ACTIONS = {
   me: [null, describeMe],
   changePassword: [null, changePassword],
   listLog: ['viewLog', listVisits],
+  pullOnTime: ['uploadData', pullOnTime],
+  saveOnTime: ['uploadData', saveOnTime],
+  getOnTime: ['uploadData', getOnTime],
   listUsers: ['approveUsers', listUsers],
   saveUser: ['approveUsers', saveUser],
   saveGroupTabs: ['manageSettings', saveGroupTabs],
@@ -56,12 +65,15 @@ const ADMIN_ACTIONS = {
   removeAdmin: ['main', removeAdmin],
 };
 
+// These wait on another website and change nothing here, so they must not hold the lock everyone else needs
+const UNLOCKED_ACTIONS = ['pullOnTime'];
+
 function doPost(e) {
   let result;
   const lock = LockService.getScriptLock();
   try {
     const request = JSON.parse(e.postData.contents);
-    lock.waitLock(20000);
+    if (UNLOCKED_ACTIONS.indexOf(request.action) < 0) lock.waitLock(20000);
     result = handle(request);
     SpreadsheetApp.flush();
   } catch (error) {
@@ -283,6 +295,154 @@ function saveGroupTabs(request, by) {
 function getGroupTabs() {
   const saved = store().getProperty('group_tabs');
   return saved ? JSON.parse(saved) : null;
+}
+
+// ---------- ข้อ 1.1 จัดส่งตรงเวลา ----------
+
+/** ล็อกอินเว็บรายงานแล้วส่งไฟล์ .xls กลับให้หน้าเว็บอ่าน เพราะ Apps Script เปิดไฟล์ .xls เองไม่ได้ */
+function pullOnTime(request) {
+  const monthKey = readMonthKey(request.monthKey);
+  const exempt = readExemptDates(request);
+  const cars = request.cars;
+  if (!Array.isArray(cars) || !cars.length || cars.length > 30 || !cars.every((car) => /^\d{1,2}$/.test(car))) return fail('bad_request');
+
+  const [year, month] = monthKey.split('-').map(Number);
+  const lastDay = new Date(year - 543, month, 0).getDate();
+  const monthText = ('0' + month).slice(-2) + '/' + (year - 543);
+  const forms = [];
+  for (let i = 0; i < cars.length; i += CARS_PER_REPORT) {
+    const part = cars.slice(i, i + CARS_PER_REPORT);
+    forms.push({
+      uri: ON_TIME_REPORT,
+      fromDate: '01/' + monthText,
+      toDate: lastDay + '/' + monthText,
+      carCode: part[0],
+      carTwo: part[1] || '',
+      carThree: part[2] || '',
+      carFour: part[3] || '',
+      carFive: part[4] || '',
+      carSix: part[5] || '',
+      exempfromDate: toReportDate(exempt.from),
+      exemptoDate: toReportDate(exempt.to),
+    });
+  }
+  return { ok: true, files: downloadReports(ON_TIME_REPORT, forms) };
+}
+
+function saveOnTime(request, by) {
+  const monthKey = readMonthKey(request.monthKey);
+  const rows = request.rows;
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_CARS) return fail('bad_request');
+  const values = rows.map((row) => {
+    const isNumber = (value) => typeof value === 'number' && isFinite(value) && value >= 0;
+    if (!/^[0-9A-Za-z]{3,10}$/.test(row.car) || !isNumber(row.jobs) || !isNumber(row.onTime)) reject('bad_request');
+    if (row.percent !== null && !(isNumber(row.percent) && row.percent <= 100)) reject('bad_request');
+    const exempt = readExemptDates(row);
+    return [row.car, row.jobs, row.onTime, row.percent === null ? '' : row.percent.toFixed(2), exempt.from, exempt.to, clean(row.pulledAt), clean(row.pulledBy)];
+  });
+
+  const sheet = openSheet(onTimeTable(monthKey));
+  const oldRows = sheet.getLastRow() - 1;
+  sheet.getRange(2, 1, values.length, ON_TIME_HEADERS.length).setNumberFormat('@').setValues(values);
+  if (oldRows > values.length) sheet.getRange(values.length + 2, 1, oldRows - values.length, ON_TIME_HEADERS.length).clearContent();
+  recordChange(by, 'ดึงข้อมูลข้อ 1.1 เดือน ' + monthKey + ' (' + clean(request.scope) + ')');
+  return { ok: true };
+}
+
+function getOnTime(request) {
+  const table = onTimeTable(readMonthKey(request.monthKey));
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table.name)) return { ok: true, rows: [] };
+  const rows = readRows(table)
+    .filter(({ values }) => values[0])
+    .map(({ values: [car, jobs, onTime, percent, exemptFrom, exemptTo, pulledAt, pulledBy] }) => ({
+      car, jobs: Number(jobs), onTime: Number(onTime), percent: percent === '' ? null : Number(percent), exemptFrom, exemptTo, pulledAt, pulledBy,
+    }));
+  return { ok: true, rows: rows };
+}
+
+function readMonthKey(value) {
+  return /^25\d{2}-(0[1-9]|1[0-2])$/.test(value) ? value : reject('bad_request');
+}
+
+/** วันที่แบบ 2026-09-26 ต้องใส่ทั้งคู่หรือเว้นว่างทั้งคู่ */
+function readExemptDates(source) {
+  const from = String(source.exemptFrom || '');
+  const to = String(source.exemptTo || '');
+  if (!from && !to) return { from: '', to: '' };
+  const isDate = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text);
+  return isDate(from) && isDate(to) && from <= to ? { from: from, to: to } : reject('bad_exempt_dates');
+}
+
+const toReportDate = (date) => date.split('-').reverse().join('/');
+
+// ---------- เว็บรายงาน customreport ----------
+
+/**
+ * เรียกจากหน้า Apps Script หนึ่งครั้งหลังใส่ REPORT_USER และ REPORT_PASSWORD ในคุณสมบัติของสคริปต์
+ * เพื่ออนุญาตให้สคริปต์ติดต่อเว็บภายนอก และตรวจว่ารหัสใช้ได้
+ */
+function testReportLogin() {
+  try {
+    openReport(ON_TIME_REPORT);
+    Logger.log('ล็อกอินเว็บรายงานได้แล้ว');
+  } catch (error) {
+    Logger.log(error.code === 'report_not_set_up' ? 'ยังไม่ได้ใส่ REPORT_USER หรือ REPORT_PASSWORD' : 'ล็อกอินไม่สำเร็จ: ' + error.message);
+  }
+}
+
+function downloadReports(report, forms) {
+  const page = openReport(report);
+  const responses = fetchSite(forms.map((form) => ({
+    url: REPORT_SITE + '/customsql/excel/report',
+    method: 'post',
+    payload: Object.assign({ _csrf: page.csrf }, form),
+    headers: { Cookie: page.cookie },
+  })));
+  return responses.map((response) => {
+    const type = String(response.getHeaders()['Content-Type'] || '');
+    if (response.getResponseCode() !== 200 || type.indexOf('excel') < 0) reject('report_unavailable');
+    return Utilities.base64Encode(response.getContent());
+  });
+}
+
+/** ล็อกอินแล้วเปิดหน้ารายงาน คืน cookie และรหัส csrf ที่ต้องส่งไปพร้อมคำขอไฟล์ */
+function openReport(report) {
+  const user = store().getProperty('REPORT_USER');
+  const password = store().getProperty('REPORT_PASSWORD');
+  if (!user || !password) reject('report_not_set_up');
+
+  const cookies = {};
+  const visit = (path, options) => {
+    const headers = { Cookie: Object.keys(cookies).map((name) => name + '=' + cookies[name]).join('; ') };
+    const response = fetchSite([Object.assign({ url: REPORT_SITE + path, headers: headers }, options)])[0];
+    [].concat(response.getAllHeaders()['Set-Cookie'] || []).forEach((line) => {
+      const [, name, value] = line.match(/^([^=;]+)=([^;]*)/) || [];
+      if (name) cookies[name] = value;
+    });
+    return response;
+  };
+  const readCsrf = (response) => {
+    const found = response.getContentText().match(/name="_csrf" (?:value|content)="([^"]+)"/);
+    return found ? found[1] : reject('report_unavailable');
+  };
+
+  const csrf = readCsrf(visit('/login.html'));
+  visit('/login.html', { method: 'post', payload: { _csrf: csrf, username: user, password: password } });
+  const page = visit('/customsql/report/' + report);
+  // A failed login is sent back to the login page
+  if (page.getResponseCode() === 302) reject('report_login_failed');
+  if (page.getResponseCode() !== 200) reject('report_unavailable');
+  return { csrf: readCsrf(page), cookie: Object.keys(cookies).map((name) => name + '=' + cookies[name]).join('; ') };
+}
+
+function fetchSite(requests) {
+  try {
+    return UrlFetchApp.fetchAll(requests.map((request) => Object.assign({ followRedirects: false, muteHttpExceptions: true }, request)));
+  } catch (error) {
+    // Shown only by testReportLogin; the web page gets the code
+    Logger.log(error.message);
+    return reject('report_unavailable');
+  }
 }
 
 // ---------- ประวัติ ----------
