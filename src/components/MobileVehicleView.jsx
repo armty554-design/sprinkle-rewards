@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Coins,
   Database,
+  DownloadCloud,
   History,
   Home,
   Link2,
@@ -56,13 +57,14 @@ const PAGE_TITLES = {
   excellence: 'ยอดเยี่ยมประจำปี',
   complaints: 'ข้อร้องเรียน',
   login_log: 'ประวัติการเข้าใช้งาน',
+  auto_pull: 'ดึงข้อมูลอัตโนมัติ',
   settings: 'ตั้งค่าระบบ',
   audit: 'ตรวจบันทึกข้อมูล',
   more: 'เพิ่มเติม',
 };
 
 // Pages shared with the desktop dashboard; each has its own month field
-const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints', 'login_log', 'settings'];
+const DASHBOARD_PAGES = ['compare', 'excellence', 'complaints', 'login_log', 'auto_pull', 'settings'];
 
 const LOADING = <div className="py-12 text-center text-[#51647A]">กำลังโหลดข้อมูล...</div>;
 
@@ -460,6 +462,9 @@ export default function MobileVehicleView({
               )}
               {canAccessTab(currentUser, 'audit') && (
                 <MenuButton icon={ClipboardCheck} label="ตรวจบันทึกข้อมูล" onClick={() => setMobileTab('audit')} />
+              )}
+              {canAccessTab(currentUser, 'auto_pull') && (
+                <MenuButton icon={DownloadCloud} label="ดึงข้อมูลอัตโนมัติ" onClick={() => setMobileTab('auto_pull')} />
               )}
               {canAccessTab(currentUser, 'login_log') && (
                 <MenuButton icon={History} label="ประวัติการเข้าใช้งาน" onClick={() => setMobileTab('login_log')} />

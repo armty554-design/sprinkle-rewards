@@ -49,6 +49,7 @@ const OverviewView = lazy(() => import('./components/dashboard/OverviewView'));
 const CompareView = lazy(() => import('./components/dashboard/CompareView'));
 const ComplaintsView = lazy(() => import('./components/dashboard/ComplaintsView'));
 const LoginLogView = lazy(() => import('./components/dashboard/LoginLogView'));
+const AutoPullView = lazy(() => import('./components/dashboard/AutoPullView'));
 const PersonView = lazy(() => import('./components/dashboard/PersonView'));
 const UploadNewMonthModal = lazy(() => import('./components/UploadNewMonthModal'));
 const VehiclePrintSlip = lazy(() => import('./components/VehiclePrintSlip'));
@@ -774,6 +775,7 @@ export default function App() {
     { key: 'kpi_board', label: 'KPI 36 หัวข้อ' },
     { key: 'complaints', label: 'ข้อร้องเรียน' },
     { key: 'audit', label: 'ตรวจบันทึกข้อมูล' },
+    { key: 'auto_pull', label: 'ดึงข้อมูลอัตโนมัติ' },
     { key: 'login_log', label: 'ประวัติการเข้าใช้งาน' },
   ]
     .filter(({ key }) => canAccessTab(currentUser, key))
@@ -796,7 +798,7 @@ export default function App() {
     { label: 'ออกจากระบบ', onClick: handleLogout },
   ].filter(Boolean);
 
-  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || ['complaints', 'login_log', 'settings'].includes(safeActiveTab));
+  const isMainPage = canManage && (MAIN_TAB_KEYS.includes(safeActiveTab) || ['complaints', 'login_log', 'auto_pull', 'settings'].includes(safeActiveTab));
   const mainPage = isMainPage && (
     <Suspense fallback={PAGE_LOADING}>
       {safeActiveTab === 'overview' && (
@@ -849,6 +851,9 @@ export default function App() {
         <AnnualExcellenceView selectedBranch={selectedBranch} onSelectBranch={handleSelectBranchState} canSync={canSync} />
       )}
       {safeActiveTab === 'login_log' && <LoginLogView token={currentUser.token} onSignedOut={handleSignedOut} />}
+      {safeActiveTab === 'auto_pull' && (
+        <AutoPullView currentUser={currentUser} allMonths={allMonthsList} initialMonthKey={selectedMonthKey} onSignedOut={handleSignedOut} />
+      )}
       {safeActiveTab === 'settings' && (
         <SettingsView
           currentUser={currentUser}

@@ -23,17 +23,23 @@ function toRow(vehicle, monthLabel) {
 const toCell = (value) =>
   typeof value === 'number' ? String(value) : `"${String(sanitizeCsvCell(value ?? '')).replace(/"/g, '""')}"`;
 
-/** One row per car for the month and branch on screen. The BOM makes Excel read Thai correctly. */
-export function downloadPeopleCsv(vehicles, monthKey, branch) {
-  const { label } = describeMonth(monthKey);
-  const text = [HEADERS, ...vehicles.map((v) => toRow(v, label))].map((row) => row.map(toCell).join(',')).join('\r\n');
+/** The BOM makes Excel read Thai correctly. */
+export function downloadCsv(fileName, headers, rows) {
+  const text = [headers, ...rows].map((row) => row.map(toCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `รางวัลมาตรฐาน_${monthKey}_${branch === 'all' ? 'ทุกสาขา' : branch}.csv`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();
   // Give the browser time to start reading the file before it is released
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** One row per car for the month and branch on screen. */
+export function downloadPeopleCsv(vehicles, monthKey, branch) {
+  const { label } = describeMonth(monthKey);
+  const rows = vehicles.map((v) => toRow(v, label));
+  downloadCsv(`รางวัลมาตรฐาน_${monthKey}_${branch === 'all' ? 'ทุกสาขา' : branch}.csv`, HEADERS, rows);
 }

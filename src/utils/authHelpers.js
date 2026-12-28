@@ -74,7 +74,13 @@ export function isManagementRole(user) {
 
 export function getAllowedTabs(user) {
   if (user?.role === 'admin') {
-    return [...BASIC_TABS, ...ALL_GROUP_TABS, 'settings', ...(hasPermission(user, 'viewLog') ? ['login_log'] : [])];
+    return [
+      ...BASIC_TABS,
+      ...ALL_GROUP_TABS,
+      'settings',
+      ...(hasPermission(user, 'viewLog') ? ['login_log'] : []),
+      ...(hasPermission(user, 'uploadData') ? ['auto_pull'] : []),
+    ];
   }
   const access = getRoleAccess(user);
   return access.group ? [...BASIC_TABS, ...getGroupTabs(access.group)] : access.tabs;
